@@ -57,6 +57,10 @@ export default function StudioSidebar({
   onDismissFlag,
   onCitationClick,
   notesLines,
+  onNotes,
+  onFlashcards,
+  onPractise,
+  aiJob = null,
 }) {
   const isSheet = variant === "sheet";
   const headingRef = useRef(null);
@@ -179,15 +183,12 @@ export default function StudioSidebar({
             pending={chatPending}
             onSend={onSendChat}
             onAddToNotes={onAddToNotes}
-            // Notes are a RESULT in the conversation now, so the renderer and the
-            // things it needs (highlighting a line back to the board, fact-check
-            // flags, coverage gaps) travel with the transcript.
-            onHighlight={onHighlight}
-            flags={flags}
-            coverageGaps={coverageGaps}
-            onAcceptFlag={onAcceptFlag}
-            onDismissFlag={onDismissFlag}
-            onCitationClick={onCitationClick}
+            onNotes={onNotes}
+            onFlashcards={onFlashcards}
+            onPractise={onPractise}
+            job={aiJob}
+            // Notes live in the Notes tab; a reply that wrote them links there.
+            onOpenNotes={() => onTabChange?.("notes")}
           />
           </>
         )}
@@ -255,6 +256,10 @@ StudioSidebar.propTypes = {
   onDismissFlag: PropTypes.func,
   onCitationClick: PropTypes.func,
   notesLines: PropTypes.array,
+  onNotes: PropTypes.func,
+  onFlashcards: PropTypes.func,
+  onPractise: PropTypes.func,
+  aiJob: PropTypes.oneOf(["notes", "cards", null]),
 };
 
 export { TABS };

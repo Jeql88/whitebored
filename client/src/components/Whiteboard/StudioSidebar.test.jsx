@@ -208,3 +208,70 @@ describe("StudioSidebar — notes viewer", () => {
     expect(screen.queryByRole("region", { name: /scope/i })).not.toBeInTheDocument();
   });
 });
+
+// The chips are the way to ask for the three jobs without knowing any commands.
+// They call the editor's callbacks directly — no text is sent or parsed.
+describe("StudioSidebar — chat chips", () => {
+  it("always shows Notes, Flashcards and Practise above the chat input", () => {
+    renderSidebar({ activeTab: "chat" });
+
+    for (const name of [/^notes$/i, /^flashcards$/i, /^practise$/i]) {
+      expect(screen.getByRole("button", { name })).toBeEnabled();
+    }
+  });
+
+  it("each chip fires its own callback without sending any text", async () => {
+    const onNotes = vi.fn();
+    const onFlashcards = vi.fn();
+    const onPractise = vi.fn();
+    const onSendChat = vi.fn();
+    renderSidebar({ activeTab: "chat", onNotes, onFlashcards, onPractise, onSendChat });
+
+    await userEvent.click(screen.getByRole("button", { name: /^notes$/i }));
+    await userEvent.click(screen.getByRole("button", { name: /^flashcards$/i }));
+    await userEvent.click(screen.getByRole("button", { name: /^practise$/i }));
+
+    expect(onNotes).toHaveBeenCalledTimes(1);
+    expect(onFlashcards).toHaveBeenCalledTimes(1);
+    expect(onPractise).toHaveBeenCalledTimes(1);
+    expect(onSendChat).not.toHaveBeenCalled();
+  });
+
+  it("shows the running chip as working and disables the rest until the job ends", () => {
+    renderSidebar({ activeTab: "chat", aiJob: "notes" });
+
+    const running = screen.getByRole("button", { name: /writing notes/i });
+    expect(running).toBeDisabled();
+    expect(running).toHaveAttribute("aria-busy", "true");
+    expect(screen.getByRole("button", { name: /^flashcards$/i })).toBeDisabled();
+    expect(screen.getByRole("button", { name: /^practise$/i })).toBeDisabled();
+  });
+
+  it("a notes reply is a summary with Open in Notes, which switches to the Notes tab", async () => {
+    const onTabChange = vi.fn();
+    const lines = [{ text: "Mitosis has four phases", kind: "key-point", sourceElementIds: ["s1"] }];
+    renderSidebar({
+      activeTab: "chat",
+      onTabChange,
+      messages: [
+        { role: "user", text: "Notes" },
+        { role: "assistant", text: "Wrote 1 note.", source: { bucket: "board", label: "from your board" }, artifact: { kind: "notes", lines } },
+      ],
+    });
+
+    expect(screen.getByText("Wrote 1 note.")).toBeInTheDocument();
+    // The notes document has one home — the Notes tab — so chat does not render it.
+    expect(screen.queryByText(/Mitosis has four phases/)).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: /open in notes/i }));
+    expect(onTabChange).toHaveBeenCalledWith("notes");
+  });
+
+  it("offers no Open in Notes when the notes run wrote nothing", () => {
+    renderSidebar({
+      activeTab: "chat",
+      messages: [{ role: "assistant", text: "I could not write notes.", artifact: { kind: "notes", lines: [] } }],
+    });
+    expect(screen.queryByRole("button", { name: /open in notes/i })).not.toBeInTheDocument();
+  });
+});

@@ -10,6 +10,8 @@ const { createNotesStore } = require("../notes/store");
 const { boardVersion } = require("../recognition/boardVersion");
 const { transcriptionText } = require("../notes/verify");
 const { createNotesRegenerator } = require("../notes/regenerate");
+const { createCardsFromGemini } = require("../cards");
+const { createCardsStore, DEFAULT_DECK } = require("../cards/store");
 const { createGeminiFromConfig } = require("../gemini");
 const { registerChatHandlers } = require("../aichat/socketChat");
 const { createChatResponder } = require("../aichat");
@@ -34,6 +36,7 @@ function initSocket(io) {
   // rather than crashing collab.
   const gemini = createGeminiFromConfig(config);
   const notesGenerator = createNotesFromGemini(gemini);
+  const cardsGenerator = createCardsFromGemini(gemini);
 
   // AI-chat responder (D10/D11 — the "Chat" tab). Built once, gated on Gemini being
   // configured (same graceful-degradation contract as notes: no key → no handler,
@@ -238,6 +241,28 @@ function initSocket(io) {
               });
               await store.save(record).catch(() => {});
               return record;
+            }
+          : undefined,
+        // Flashcards come from the saved notes, exactly as the /cards/generate
+        // route makes them, so a chip and the study page produce the same deck.
+        makeCards: cardsGenerator
+          ? async (boardId, { elements, userId }) => {
+              const notes = await createNotesStore({ collection: getCollections().notes }).load(boardId);
+              if (!notes?.lines?.length) return { cards: [], needsNotes: true };
+              const store = createCardsStore({ collection: getCollections().cards });
+              const prior = (await store.load(boardId, DEFAULT_DECK))?.cards || [];
+              const els = Array.isArray(elements) ? elements : [];
+              const collection = await cardsGenerator.generate({
+                notes,
+                boardId,
+                deck: DEFAULT_DECK,
+                prior,
+                boardElementIds: els.map((el) => el.id),
+                elements: els,
+                userId,
+              });
+              await store.save(collection);
+              return collection;
             }
           : undefined,
       });

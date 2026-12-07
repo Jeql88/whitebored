@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import PropTypes from "prop-types";
-import { Send, Plus } from "lucide-react";
+import { Send, Plus, NotebookPen, Layers, GraduationCap, ArrowRight } from "lucide-react";
 
 // The AI "Chat" tab (slice #13, D10/D11) — a NEW panel, distinct from the human
 // "Room" chat (that stays the floating box, renamed). It answers questions about the
@@ -23,8 +23,20 @@ import { Send, Plus } from "lucide-react";
 //   onSend         (text) => void      send a question
 //   onAddToNotes   (message) => void   add a board/document answer to the notes (slice #14)
 //   pending        boolean — an answer is in flight (working state, story 56)
+//   onNotes / onFlashcards / onPractise   the chips — call the job directly, no text
+//   job            "notes" | "cards" | null — the chip job running now
+//   onOpenNotes    () => void   a notes reply's "Open in Notes" action
 //   variant        "docked" | "sheet"  responsive chrome (D22)
 //   onClose        optional; sheet dismiss
+
+// The chips. Each names its job outright, so tapping one is never parsed as a
+// question. Practise is not an AI job — it opens the study page — but it is still
+// held while a job runs, so nothing changes under a job that is writing.
+const CHIPS = [
+  { id: "notes", label: "Notes", working: "Writing notes…", Icon: NotebookPen, prop: "onNotes" },
+  { id: "cards", label: "Flashcards", working: "Making flashcards…", Icon: Layers, prop: "onFlashcards" },
+  { id: "practise", label: "Practise", Icon: GraduationCap, prop: "onPractise" },
+];
 
 // Per-bucket tag styling. The general bucket is deliberately set apart (amber/warn)
 // so untraceable facts read differently from grounded (brand) ones (story 18/D11).
@@ -64,7 +76,14 @@ export default function ChatPanel({
   pending = false,
   variant = "docked",
   onClose,
+  onNotes,
+  onFlashcards,
+  onPractise,
+  job = null,
+  onOpenNotes,
 }) {
+  const chipHandlers = { onNotes, onFlashcards, onPractise };
+  const busy = Boolean(job) || pending;
   const [input, setInput] = useState("");
   const endRef = useRef(null);
   const isSheet = variant === "sheet";
@@ -135,6 +154,17 @@ export default function ChatPanel({
                 }`}
               >
                 <span className="whitespace-pre-wrap">{msg.text}</span>
+                {/* Notes have one home, the Notes tab: a reply that wrote them is a
+                    summary and a way there, never a second copy of the document. */}
+                {!isUser && msg.artifact?.kind === "notes" && msg.artifact.lines?.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => onOpenNotes?.()}
+                    className="mt-1.5 flex items-center gap-1 text-xs font-semibold text-brand-600 hover:text-brand-700 dark:text-brand-300"
+                  >
+                    Open in Notes <ArrowRight size={12} />
+                  </button>
+                )}
                 {!isUser && (
                   <div className="flex flex-wrap items-center gap-2">
                     <ProvenanceTag source={msg.source} />
@@ -162,9 +192,32 @@ export default function ChatPanel({
         <div ref={endRef} />
       </div>
 
+      <div className="flex gap-1.5 border-t border-[var(--surface-border)] px-3 pt-3">
+        {CHIPS.map(({ id, label, working, Icon, prop }) => {
+          const running = job === id;
+          return (
+            <button
+              key={id}
+              type="button"
+              onClick={() => chipHandlers[prop]?.()}
+              disabled={busy}
+              aria-busy={running ? "true" : undefined}
+              className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-medium transition-colors disabled:cursor-not-allowed ${
+                running
+                  ? "border-brand-500 bg-brand-50 text-brand-700 dark:bg-brand-600/15 dark:text-brand-300"
+                  : "border-[var(--surface-border)] text-[var(--surface-text)] hover:border-brand-500 hover:text-brand-600 disabled:opacity-50"
+              }`}
+            >
+              <Icon size={12} />
+              {running ? working : label}
+            </button>
+          );
+        })}
+      </div>
+
       <form
         onSubmit={send}
-        className="flex gap-2 border-t border-[var(--surface-border)] p-3"
+        className="flex gap-2 p-3"
       >
         <input
           value={input}
@@ -204,4 +257,9 @@ ChatPanel.propTypes = {
   pending: PropTypes.bool,
   variant: PropTypes.oneOf(["docked", "sheet", "embedded"]),
   onClose: PropTypes.func,
+  onNotes: PropTypes.func,
+  onFlashcards: PropTypes.func,
+  onPractise: PropTypes.func,
+  job: PropTypes.oneOf(["notes", "cards", null]),
+  onOpenNotes: PropTypes.func,
 };

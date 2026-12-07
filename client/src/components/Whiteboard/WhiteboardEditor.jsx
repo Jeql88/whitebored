@@ -133,6 +133,9 @@ export default function WhiteboardEditor() {
     return () => window.removeEventListener("resize", onResize);
   }, []);
   const [aiPending, setAiPending] = useState(false);
+  // Which chip job is running ("notes" | "cards"), so its chip can show working
+  // and the others hold until it ends.
+  const [aiJob, setAiJob] = useState(null);
   const [copied, setCopied] = useState(false);
   const [socket, setSocket] = useState(null);
   const [disconnected, setDisconnected] = useState(false);
@@ -492,6 +495,7 @@ export default function WhiteboardEditor() {
     const onReply = ({ boardId, message }) => {
       if (boardId !== whiteboardId || !message) return;
       setAiPending(false);
+      setAiJob(null);
       setAiChat((prev) => [...prev, message]);
       // Notes written from chat replace what the Notes tab shows, no reload needed.
       if (message.artifact?.kind === "notes" && message.artifact.lines?.length) {
@@ -501,6 +505,7 @@ export default function WhiteboardEditor() {
     const onError = ({ boardId }) => {
       if (boardId && boardId !== whiteboardId) return;
       setAiPending(false);
+      setAiJob(null);
       setAiChat((prev) => [
         ...prev,
         {
@@ -510,13 +515,79 @@ export default function WhiteboardEditor() {
         },
       ]);
     };
+    // The board changed since it was last read, and only the browser can read it
+    // (ink is rasterized here). Read, store, then send the same job back.
+    const onNeedsRead = ({ boardId, action }) => {
+      if (boardId !== whiteboardId) return;
+      continueAfterReadRef.current?.(action);
+    };
     socket.on("aiChatReply", onReply);
     socket.on("aiChatError", onError);
+    socket.on("aiChatNeedsRead", onNeedsRead);
     return () => {
       socket.off("aiChatReply", onReply);
       socket.off("aiChatError", onError);
+      socket.off("aiChatNeedsRead", onNeedsRead);
     };
   }, [socket, whiteboardId]);
+
+  // The geometry only — no images. The server compares it against the board it
+  // last read to decide whether a job needs a fresh read.
+  const boardElements = () => {
+    const api = apiRef.current;
+    return api ? api.getSceneElements().filter((el) => !el.isDeleted) : [];
+  };
+
+  // A chip: name the job outright. Nothing is parsed, so a chip can never be
+  // taken for a question.
+  const emitAiJob = useCallback(
+    (action, { read } = {}) => {
+      socketRef.current?.emit("aiChatAction", {
+        boardId: whiteboardId,
+        action,
+        model: aiModel || undefined,
+        read,
+        elements: boardElements(),
+      });
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [whiteboardId, aiModel]
+  );
+
+  const startAiJob = useCallback(
+    (action, label) => {
+      if (!socketRef.current || aiJob || aiPending) return;
+      setAiChat((prev) => [...prev, { role: "user", text: label }]);
+      setAiPending(true);
+      setAiJob(action);
+      emitAiJob(action);
+    },
+    [emitAiJob, aiJob, aiPending]
+  );
+
+  const continueAfterRead = useCallback(
+    async (action) => {
+      const artifact = await readBoardRef.current?.();
+      if (!artifact) {
+        // readBoard has already toasted why; say in chat what that meant.
+        setAiPending(false);
+        setAiJob(null);
+        setAiChat((prev) => [
+          ...prev,
+          {
+            role: "assistant",
+            text: "I couldn't read your board just now, so nothing was written. Try again in a moment.",
+            source: { bucket: "board", label: "from your board", addableToNotes: false },
+          },
+        ]);
+        return;
+      }
+      emitAiJob(action, { read: true });
+    },
+    [emitAiJob]
+  );
+  const continueAfterReadRef = useRef(continueAfterRead);
+  continueAfterReadRef.current = continueAfterRead;
 
   // Chat is the single surface for everything: ask a question, or ask for notes or
   // flashcards. The server classifies the intent, and the board is re-read ONLY
@@ -530,24 +601,23 @@ export default function WhiteboardEditor() {
       if (!s || !text?.trim()) return;
       setAiChat((prev) => [...prev, { role: "user", text }]);
       setAiPending(true);
+      const { action } = commandsModule.parseCommand(text);
+      if (action === "notes" || action === "cards") setAiJob(action);
       // Reading the board needs the browser — ink is rasterized here, not on the
       // server — so a read request reads (and stores) first, then asks the server
       // to report on what was stored. The same parser the server uses decides
       // what counts as a read, so "/read-board" and "read my board" agree.
       let readFailed;
-      if (commandsModule.parseCommand(text).action === "read") {
+      if (action === "read") {
         const artifact = await readBoardRef.current?.();
         readFailed = !artifact;
       }
-      const api = apiRef.current;
       s.emit("aiChatMessage", {
         boardId: whiteboardId,
         text,
         model: aiModel || undefined,
         readFailed,
-        // The geometry only — no images. The server compares it against the board
-        // it last read and asks for a re-read if, and only if, it differs.
-        elements: api ? api.getSceneElements().filter((el) => !el.isDeleted) : [],
+        elements: boardElements(),
       });
     },
     [whiteboardId, aiModel]
@@ -670,7 +740,12 @@ export default function WhiteboardEditor() {
       showToast("Nothing readable found on the board.");
       return null;
     }
-    const result = await transcribeBoard(whiteboardId, crops, { model: aiModel });
+    // The elements let the server stamp the reading with the board's version, which
+    // is how a later job knows whether the board changed since this read.
+    const result = await transcribeBoard(whiteboardId, crops, {
+      model: aiModel,
+      elements: els.filter((el) => !el.isDeleted),
+    });
     if (result?.error) {
       showToast(result.reason || result.error);
       return null;
@@ -1378,6 +1453,10 @@ export default function WhiteboardEditor() {
             messages={aiChat}
             chatPending={aiPending}
             onSendChat={sendAiChat}
+            aiJob={aiJob}
+            onNotes={() => startAiJob("notes", "Write notes")}
+            onFlashcards={() => startAiJob("cards", "Make flashcards")}
+            onPractise={() => navigate(`/whiteboard/${whiteboardId}/study`)}
             onAddToNotes={addAiAnswerToNotes}
             documents={documents}
             activeDoc={activeDoc}

@@ -450,3 +450,131 @@ test("asking chat for the board's text answers from the board reading", async ()
   const reply = socket.emitted.find((e) => e.event === "aiChatReply");
   assert.equal(reply.payload.message.text, "Mitosis, Meiosis");
 });
+
+// --- chips: structured actions, no text parsing (slice 25) --------------------
+
+test("the Notes chip writes notes without its request being parsed as text", async () => {
+  let answered = false;
+  const socket = chatSocket();
+  registerChatHandlers(socket, {
+    responder: { answer: async () => { answered = true; return { role: "assistant", text: "x" }; } },
+    makeNotes: async () => ({ lines: [{ text: "a" }, { text: "b" }] }),
+  });
+
+  await socket.fire("aiChatAction", { boardId: "b1", action: "notes" });
+
+  assert.equal(answered, false);
+  const reply = socket.emitted.find((e) => e.event === "aiChatReply");
+  assert.equal(reply.payload.message.text, "Wrote 2 notes.");
+  assert.equal(reply.payload.message.artifact.kind, "notes");
+});
+
+test("a changed board is read in the browser before notes are written", async () => {
+  let made = false;
+  const socket = chatSocket();
+  registerChatHandlers(socket, {
+    responder: stubResponder,
+    needsRead: async () => true,
+    makeNotes: async () => { made = true; return { lines: [] }; },
+  });
+
+  await socket.fire("aiChatAction", { boardId: "b1", action: "notes", elements: [{ id: "e1" }] });
+
+  assert.equal(made, false, "notes must not be written from a stale reading");
+  const ask = socket.emitted.find((e) => e.event === "aiChatNeedsRead");
+  assert.deepEqual(ask.payload, { boardId: "b1", action: "notes" });
+});
+
+test("once the browser has read the board, notes are written without asking again", async () => {
+  let made = false;
+  const socket = chatSocket();
+  registerChatHandlers(socket, {
+    responder: stubResponder,
+    needsRead: async () => true,
+    makeNotes: async () => { made = true; return { lines: [{ text: "a" }] }; },
+  });
+
+  await socket.fire("aiChatAction", { boardId: "b1", action: "notes", read: true });
+
+  assert.equal(made, true);
+  assert.ok(!socket.emitted.some((e) => e.event === "aiChatNeedsRead"));
+});
+
+test("an unchanged board goes straight to notes", async () => {
+  let made = false;
+  const socket = chatSocket();
+  registerChatHandlers(socket, {
+    responder: stubResponder,
+    needsRead: async () => false,
+    makeNotes: async () => { made = true; return { lines: [{ text: "a" }] }; },
+  });
+
+  await socket.fire("aiChatAction", { boardId: "b1", action: "notes" });
+
+  assert.equal(made, true);
+});
+
+test("typing /generate-notes on a changed board takes the same read-first path", async () => {
+  const socket = chatSocket();
+  registerChatHandlers(socket, {
+    responder: stubResponder,
+    needsRead: async () => true,
+    makeNotes: async () => ({ lines: [] }),
+  });
+
+  await socket.fire("aiChatMessage", { boardId: "b1", text: "/generate-notes" });
+
+  const ask = socket.emitted.find((e) => e.event === "aiChatNeedsRead");
+  assert.equal(ask?.payload.action, "notes");
+});
+
+test("the Flashcards chip makes cards", async () => {
+  const socket = chatSocket();
+  registerChatHandlers(socket, {
+    responder: stubResponder,
+    makeCards: async () => ({ cards: [{ id: "c1" }, { id: "c2" }] }),
+  });
+
+  await socket.fire("aiChatAction", { boardId: "b1", action: "cards" });
+
+  const reply = socket.emitted.find((e) => e.event === "aiChatReply");
+  assert.match(reply.payload.message.text, /2 flashcards/);
+});
+
+test("flashcards with no notes yet say to make notes first", async () => {
+  const socket = chatSocket();
+  registerChatHandlers(socket, {
+    responder: stubResponder,
+    makeCards: async () => ({ cards: [], needsNotes: true }),
+  });
+
+  await socket.fire("aiChatAction", { boardId: "b1", action: "cards" });
+
+  const reply = socket.emitted.find((e) => e.event === "aiChatReply");
+  assert.match(reply.payload.message.text, /notes first/i);
+});
+
+test("an action the server does not know ends the job with an error, so the chip stops spinning", async () => {
+  const socket = chatSocket();
+  registerChatHandlers(socket, { responder: stubResponder });
+
+  await socket.fire("aiChatAction", { boardId: "b1", action: "delete-board" });
+
+  const err = socket.emitted.find((e) => e.event === "aiChatError");
+  assert.equal(err?.payload.error, "unknown_action");
+});
+
+test("a chip on a board the user cannot reach is refused", async () => {
+  let made = false;
+  const socket = chatSocket();
+  registerChatHandlers(socket, {
+    responder: stubResponder,
+    canAccess: async () => false,
+    makeNotes: async () => { made = true; return { lines: [] }; },
+  });
+
+  await socket.fire("aiChatAction", { boardId: "b1", action: "notes" });
+
+  assert.equal(made, false);
+  assert.equal(socket.emitted.find((e) => e.event === "aiChatError")?.payload.error, "forbidden");
+});
