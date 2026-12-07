@@ -1,6 +1,6 @@
 // Unit tests for the framework-free Documents helpers (slice #11). Pure functions —
 // no React, no fetch — so the jump-to-page clamping and citation resolution logic
-// is verified on its own (same split as notesArtifact.test).
+// is verified on its own.
 import { describe, it, expect } from "vitest";
 import {
   citation,

@@ -36,7 +36,7 @@ import {
 //     onRevealSource(sourceElementIds, card), same as flashcards.
 //   - At the end, a result screen reports the score (correct out of total, percent).
 //   - Responsive (D22) via `variant`: a docked column on wide, a slide-over sheet on
-//     narrow — mirrors Flashcards/NotesPanel — though the study route hosts it full-
+//     narrow — mirrors Flashcards — though the study route hosts it full-
 //     screen (variant "docked").
 //
 // Props (the seam):

@@ -7,7 +7,7 @@ import { Send, Plus, NotebookPen, Layers, GraduationCap, ArrowRight } from "luci
 // "Room" chat (that stays the floating box, renamed). It answers questions about the
 // board, notes, and documents, and shows every answer with its PROVENANCE tag.
 //
-// This is a thin, prop-driven shell (same seam as NotesPanel/Flashcards): the caller
+// This is a thin, prop-driven shell (same seam as Flashcards): the caller
 // owns the socket and the message list and injects them + callbacks as props. No live
 // socket, no model here — so the component is drivable from a test with fakes.
 //

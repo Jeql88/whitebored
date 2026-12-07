@@ -11,8 +11,7 @@
 //
 // These helpers own the small state transitions the Documents panel needs (which
 // document is open, which page is shown, clamping a jump target) so the React
-// component stays a thin, testable shell over them — the same split as
-// notesArtifact / transcriptionCorrections.
+// component stays a thin, testable shell over them.
 
 export const DOC_KINDS = ["pdf", "image", "text"];
 

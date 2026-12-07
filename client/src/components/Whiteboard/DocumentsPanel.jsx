@@ -3,7 +3,7 @@ import PropTypes from "prop-types";
 import { DOC_KINDS, pageCount, clampPage, pageAt } from "../../utils/documentsModel";
 
 // The Documents tab beside the canvas (slice #11, D13). Third tab of the AI panel
-// (Notes / Chat / Documents). A thin, prop-driven shell (same seam as NotesPanel /
+// (Notes / Chat / Documents). A thin, prop-driven shell (same seam as
 // TranscriptionReview): the caller owns fetching/uploading and injects the document
 // list, the open document (with its normalized pages), and callbacks. No live fetch
 // here, so the component is drivable from a test with fakes.
@@ -37,7 +37,7 @@ import { DOC_KINDS, pageCount, clampPage, pageAt } from "../../utils/documentsMo
 //   onJumpToPage       (pageNumber) => void   jump-to-page entry point
 //   onDelete           (docId) => void   optional; remove a document
 //   uploading          boolean — show the working state
-//   variant            "docked" | "sheet"   responsive chrome (matches NotesPanel)
+//   variant            "docked" | "sheet"   responsive chrome
 //   onClose            optional; sheet dismiss
 
 const KIND_LABEL = { pdf: "PDF", image: "Image", text: "Text" };

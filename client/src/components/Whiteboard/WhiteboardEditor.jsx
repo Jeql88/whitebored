@@ -21,7 +21,6 @@ import {
   uploadBoardDocument,
   deleteBoardDocument,
   boardDocumentRawUrl,
-  generateBoardCards,
   getFactCheck,
   getNotes,
   runFactCheck,
@@ -32,7 +31,6 @@ import {
   saveScope,
   transcribeBoard,
   getAiModels,
-  getTranscription,
 } from "../../api/whiteboard";
 import { useTheme } from "../../theme/ThemeContext";
 import { getColorForName } from "../../utils/userColor";
@@ -83,19 +81,9 @@ export default function WhiteboardEditor() {
   const [openPanel, setOpenPanel] = useState(null); // 'comments' | 'room' | 'aichat' | null
   const [aiChat, setAiChat] = useState([]); // AI "Chat" tab transcript (slice #13)
 
-  // Sketch-to-Notes pipeline state. The transcription is the OCR text the user has
-  // reviewed; notes stream in line-by-line over the socket and are the artifact the
-  // rest of the pipeline (cards, coverage, fact-check) reads.
+  // The board's saved notes, shown in the Notes tab. Chat writes them; the tab,
+  // fact-check and coverage read them.
   const [notesLines, setNotesLines] = useState([]);
-  // The prompt framing notes are written with. The type picker was removed from
-  // the panel (one action, not a form to fill in first); lecture is the sensible
-  // default for turning a board into notes.
-  const [noteType] = useState("lecture");
-  const [notesBusy, setNotesBusy] = useState(false);
-  // The phase-1 artifact under review. Notes are gated behind confirming it
-  // (D3): Phase 2 runs on corrected text, never on the raw read.
-  const [transcript, setTranscript] = useState(null);
-  const [transcribing, setTranscribing] = useState(false);
   const [documents, setDocuments] = useState([]);
   const [activeDoc, setActiveDoc] = useState(null);
   const [activePage, setActivePage] = useState(1);
@@ -120,7 +108,6 @@ export default function WhiteboardEditor() {
     difficulty: "mixed",
     format: "flashcards",
   });
-  const [scopeDiff, setScopeDiff] = useState(null);
 
   // The sidebar overlays as a sheet on narrow screens and docks as a column on
   // wide ones (D22). Tracking it here means the canvas reflows once, on resize.
@@ -497,9 +484,18 @@ export default function WhiteboardEditor() {
       setAiPending(false);
       setAiJob(null);
       setAiChat((prev) => [...prev, message]);
-      // Notes written from chat replace what the Notes tab shows, no reload needed.
+      // Notes written from chat replace what the Notes tab shows, no reload needed,
+      // and are checked against any attached document: fact-check flags and
+      // coverage gaps belong to the notes as they now are. Both return empty when
+      // no document is attached, so this costs nothing then.
       if (message.artifact?.kind === "notes" && message.artifact.lines?.length) {
         setNotesLines(message.artifact.lines);
+        runFactCheck(whiteboardId)
+          .then((r) => setFactCheckFlags(r?.flags || []))
+          .catch(() => {});
+        runCoverage(whiteboardId)
+          .then((r) => setCoverageReport(r?.report || null))
+          .catch(() => {});
       }
     };
     const onError = ({ boardId }) => {
@@ -676,81 +672,6 @@ export default function WhiteboardEditor() {
     [whiteboardId, aiModel]
   );
 
-  // Notes stream in line-by-line (D9): each line has already passed the server's
-  // local key-terms check, so nothing here flickers or gets retracted. notesDone
-  // carries the persisted record, which is also what a reload restores from.
-  useEffect(() => {
-    const socket = socketRef.current;
-    if (!socket) return;
-
-    const onLine = ({ boardId, line }) => {
-      if (boardId !== whiteboardId) return;
-      // notesLines is a plain array of lines, not a notes artifact — appending
-      // directly. (appendLine() takes a whole { lines } artifact; passing an array
-      // to it spread `undefined` and threw "t.lines is not iterable".)
-      if (!line || typeof line.text !== "string" || !line.text.trim()) return;
-      setNotesLines((prev) => [...prev, line]);
-    };
-    const onDone = ({ boardId, record }) => {
-      if (boardId !== whiteboardId) return;
-      setNotesLines(record?.lines || []);
-      setNotesBusy(false);
-
-      // Notes exist, so check them against any attached source and work out what
-      // the source covers that the board does not. Both used to be their own tab
-      // and their own button; neither is a place the user should have to go. Both
-      // return empty when no document is attached, so this is free in that case
-      // and never blocks the notes that just arrived.
-      runFactCheck(whiteboardId)
-        .then((r) => setFactCheckFlags(r?.flags || []))
-        .catch(() => {});
-      runCoverage(whiteboardId)
-        .then((r) => setCoverageReport(r?.report || null))
-        .catch(() => {});
-    };
-    const onErr = ({ boardId, error }) => {
-      if (boardId !== whiteboardId) return;
-      setNotesBusy(false);
-      // One message for every cause left the user with nothing to act on. A spent
-      // daily quota, an unreadable reply and a real bug call for different
-      // responses, and only the first is the user's to solve.
-      const messages = {
-        quota_exhausted:
-          "The daily AI limit for this key has run out. Notes will work again tomorrow.",
-        rate_limited: "The AI is rate-limited right now — wait a moment and try again.",
-        unreadable_reply: "The AI's reply came back garbled. Try generating again.",
-        nothing_grounded:
-          "The AI read your board but couldn't write notes it could trace back to it. Try adding a little more written detail.",
-        forbidden: "You don't have access to this board.",
-        regeneration_unavailable: "Regenerating notes isn't available right now.",
-      };
-      showToast(messages[error] || "Couldn't generate notes. Try again.");
-    };
-
-    socket.on("notesLine", onLine);
-    socket.on("notesDone", onDone);
-    socket.on("notesError", onErr);
-    return () => {
-      socket.off("notesLine", onLine);
-      socket.off("notesDone", onDone);
-      socket.off("notesError", onErr);
-    };
-  }, [whiteboardId]);
-
-  // Phase 2 (D3): notes generate ONLY from a confirmed artifact. Taking it as an
-  // argument means the confirm handler can pass the freshly corrected version
-  // without waiting for a state round-trip.
-  const generateNotesFrom = useCallback(
-    (artifact) => {
-      const socket = socketRef.current;
-      if (!socket || !artifact) return;
-      setNotesLines([]);
-      setNotesBusy(true);
-      socket.emit("generateNotes", { boardId: whiteboardId, transcription: artifact, noteType });
-    },
-    [whiteboardId, noteType]
-  );
-
   // A read failure the user can act on. The AI quota is the one cause they can do
   // something about (wait, or upgrade the key), and it is invisible unless named:
   // the raw error is a wall of JSON about quota metrics, and "couldn't read your
@@ -763,15 +684,9 @@ export default function WhiteboardEditor() {
     return "The board couldn't be read — this one's on us. Please try again.";
   };
 
-  // ONE action, whole pipeline (D3 preserved). Reading the board and writing notes
-  // used to be two deliberate steps with a mandatory review between them, so the
-  // shortest path to notes was four clicks. It is now a single "Generate notes":
-  // read → if the AI was sure of everything, go straight to notes; if it was NOT,
-  // stop and show the review so the user fixes the gaps first.
-  //
-  // That keeps D3's actual guarantee — notes are never written from text the user
-  // has not had the chance to correct — while only charging them the review step
-  // when there is genuinely something to correct.
+  // Read the board in the browser (ink is rasterized here) and store the reading
+  // server-side. Chat calls this for /read-board and when a job finds the board
+  // has changed since the last read.
   const readBoard = useCallback(async () => {
     const api = apiRef.current;
     if (!api) {
@@ -814,98 +729,6 @@ export default function WhiteboardEditor() {
   // sendAiChat is declared above this and needs to call it.
   const readBoardRef = useRef(readBoard);
   readBoardRef.current = readBoard;
-
-  const generateNotes = useCallback(async () => {
-    if (notesBusy || transcribing) return;
-    setTranscribing(true);
-    showToast("Reading your board…");
-    try {
-      const artifact = await readBoard();
-      if (!artifact) return;
-      console.info(
-        "[whitebored] generate: read",
-        artifact.entries?.length ?? 0,
-        "entries;",
-        (artifact.entries || []).reduce((n, e) => n + (e.segments?.length || 0), 0),
-        "segments"
-      );
-
-      // Straight to notes. The AI reads the board as well as it can and writes
-      // notes from that; there is no correction step in between. What still holds
-      // is the grounding fence — a note line must trace to text actually read from
-      // the board, so the model cannot invent content, only misread it.
-      setTranscript(artifact);
-
-      // A read that found no text at all cannot produce notes, and generating from
-      // it would just spin and end with an empty panel. Say so instead.
-      const words = (artifact.entries || []).reduce(
-        (n, e) => n + (e.segments || []).length,
-        0
-      );
-      // Counting segments is not the same as counting READABLE text: a crop can
-      // come back with a segment whose text is empty, which reads as "something
-      // was found" while contributing nothing to the notes. Count actual words.
-      const readable = (artifact.entries || []).reduce(
-        (n, e) =>
-          n + (e.segments || []).filter((seg) => String(seg?.text || "").trim()).length,
-        0
-      );
-      console.info(
-        "[whitebored] generate: segments",
-        words,
-        "| non-empty",
-        readable
-      );
-
-      if (readable === 0) {
-        // Two different failures land here and they need different advice. If the
-        // server reported a readFailure, the read itself broke — telling the user
-        // to write larger blames their handwriting for our bug and sends them off
-        // rewriting a board that was perfectly legible.
-        showToast(
-          artifact.readFailure
-            ? readFailureMessage(artifact.readFailure)
-            : "Couldn't read anything on the board — try writing a bit larger."
-        );
-        return;
-      }
-
-      generateNotesFrom(artifact);
-    } catch {
-      showToast("Couldn't read the board. Try again.");
-    } finally {
-      setTranscribing(false);
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [readBoard, notesBusy, transcribing]);
-
-  // Re-read a board that has changed since the last read.
-  const rereadBoard = useCallback(async () => {
-    setTranscript(null);
-    setNotesLines([]);
-    await generateNotes();
-  }, [generateNotes]);
-
-  // Regenerate over the EXISTING notes (D7): the server reconciles fresh output
-  // against what is stored, so a line the user edited survives and a line whose
-  // shapes were deleted retires. Distinct from a plain re-generate, which would
-  // discard those edits.
-  const regenerateNotes = useCallback(() => {
-    const socket = socketRef.current;
-    if (!socket) return;
-    if (!transcript) {
-      return showToast("Generate notes first, then this rewrites them.");
-    }
-    const api = apiRef.current;
-    setNotesBusy(true);
-    setNotesLines([]);
-    socket.emit("regenerateNotes", {
-      boardId: whiteboardId,
-      transcription: transcript,
-      noteType,
-      boardElementIds: api ? api.getSceneElements().map((el) => el.id) : [],
-    });
-  }, [whiteboardId, transcript, noteType]);
 
   // Click a note line → highlight the shapes it came from (story 9). The editor
   // already scrolls-to-content elsewhere; this reuses the same Excalidraw API.
@@ -1198,23 +1021,6 @@ export default function WhiteboardEditor() {
 
   // --- Fact-check, coverage, scope ------------------------------------------
 
-  // Restore a stored transcription so a reload returns to where the user was —
-  // re-reading the board would cost another model call. An artifact with no gaps
-  // left is treated as already reviewed.
-  useEffect(() => {
-    if (isGuest) return undefined;
-    let cancelled = false;
-    getTranscription(whiteboardId)
-      .then((r) => {
-        if (cancelled || !r?.artifact) return;
-        setTranscript(r.artifact);
-      })
-      .catch(() => {});
-    return () => {
-      cancelled = true;
-    };
-  }, [whiteboardId, isGuest]);
-
   // Scope persists per board (D19), so restore it rather than resetting the bar
   // to defaults on every reload.
   useEffect(() => {
@@ -1249,7 +1055,6 @@ export default function WhiteboardEditor() {
   const updateScope = useCallback(
     (next) => {
       setScope(next);
-      setScopeDiff(null);
       saveScope(whiteboardId, next).catch(() => {});
     },
     [whiteboardId]
@@ -1294,36 +1099,6 @@ export default function WhiteboardEditor() {
     },
     [whiteboardId]
   );
-
-  const confirmScopeRange = useCallback(() => {
-    setScope((prev) => {
-      const next = { ...prev, range: { ...prev.range, confirmed: true } };
-      saveScope(whiteboardId, next).catch(() => {});
-      return next;
-    });
-    setScopeDiff(null);
-  }, [whiteboardId]);
-
-  // Generate study material for the current scope. Cards are built from the
-  // board's notes server-side; regeneration keeps a reviewed card's schedule.
-  const generateStudy = useCallback(async () => {
-    if (!notesLines.length) {
-      return showToast("Generate notes first — cards are built from them.");
-    }
-    showToast("Building your deck…");
-    try {
-      const api = apiRef.current;
-      const boardElementIds = api ? api.getSceneElements().map((el) => el.id) : [];
-      const result = await generateBoardCards(whiteboardId, {
-        deck: scope.source === "documents" ? "document" : "notes",
-        boardElementIds,
-      });
-      if (result?.error) return showToast(result.error);
-      showToast(`Made ${result.cards?.length ?? 0} cards. Open Study to review them.`);
-    } catch {
-      showToast("Couldn't build the deck. Try again.");
-    }
-  }, [whiteboardId, notesLines.length, scope.source]);
 
   const sharePanelRef = useRef(null);
 
@@ -1492,16 +1267,10 @@ export default function WhiteboardEditor() {
             activeTab={studioTab}
             onTabChange={setStudioTab}
             onClose={() => setOpenPanel(null)}
-            transcript={transcript}
-            transcribing={transcribing}
-            onReread={rereadBoard}
             aiModels={aiModels}
             aiModel={aiModel}
             onAiModelChange={chooseAiModel}
-            onGenerateNotes={generateNotes}
-            onRegenerateNotes={regenerateNotes}
             notesLines={notesLines}
-            notesBusy={notesBusy}
             onHighlight={highlightSources}
             messages={aiChat}
             chatPending={aiPending}
@@ -1529,10 +1298,7 @@ export default function WhiteboardEditor() {
             onCitationClick={jumpToCitation}
             coverageGaps={coverageGaps}
             scope={scope}
-            scopeDiff={scopeDiff}
             onScopeChange={updateScope}
-            onConfirmScope={confirmScopeRange}
-            onGenerateStudy={generateStudy}
           />
         )}
       </div>

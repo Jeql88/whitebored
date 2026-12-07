@@ -1,7 +1,7 @@
 import React, { useState } from "react";
 import PropTypes from "prop-types";
 
-// The Flashcards study view (slice #8, D17/D18). Like NotesPanel and
+// The Flashcards study view (slice #8, D17/D18). Like
 // TranscriptionReview, this is a thin, PROP-DRIVEN shell: the caller owns the cards
 // collection (generated + persisted server-side by server/cards) and the socket, and
 // injects the cards + callbacks as props. No live fetch, no socket here — so the
@@ -23,7 +23,7 @@ import PropTypes from "prop-types";
 //   - Relationship cards (story 37) render with a small "From your diagram" badge so
 //     the user knows the question came from the board's arrows, not just the text.
 //   - Responsive (D22): a docked right COLUMN on wide screens and a slide-over SHEET on
-//     narrow, mirroring NotesPanel. `variant` picks the chrome; `onClose` dismisses the
+//     narrow. `variant` picks the chrome; `onClose` dismisses the
 //     sheet.
 //
 // Props (the seam):
