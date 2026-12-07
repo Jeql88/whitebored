@@ -40,7 +40,6 @@
 #                          fact-check, coverage). Without it the central Gemini
 #                          module returns null and those report "not configured"
 #                          rather than erroring. Verify with /healthz/config.
-#   GOOGLE_VISION_KEY      the older OCR path (search index + copy-text modal)
 #   GOOGLE_CLIENT_ID       Google sign-in
 #   GOOGLE_CLIENT_SECRET
 #   RESEND_API_KEY         transactional email

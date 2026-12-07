@@ -10,9 +10,6 @@ const BETTER_AUTH_SECRET = process.env.BETTER_AUTH_SECRET;
 const BETTER_AUTH_URL = process.env.BETTER_AUTH_URL || "http://localhost:4000";
 const CLIENT_ORIGIN = process.env.CLIENT_ORIGIN || "";
 const DB_NAME = process.env.DB_NAME || "whiteboard";
-// Optional: enables handwriting OCR (Google Cloud Vision). If unset, the OCR
-// endpoint degrades gracefully and typed-text search still works.
-const GOOGLE_VISION_KEY = process.env.GOOGLE_VISION_KEY || "";
 // Optional: enables the Sketch-to-Notes AI features (Gemini). If unset, the
 // central Gemini module has no real client and AI features degrade gracefully.
 // The Gemini key, resolved from the first source that actually has it.
@@ -82,7 +79,6 @@ module.exports = {
   BETTER_AUTH_URL,
   CLIENT_ORIGIN,
   DB_NAME,
-  GOOGLE_VISION_KEY,
   GEMINI_API_KEY,
   GEMINI_MODEL,
   GEMINI_EMBED_MODEL,

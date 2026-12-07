@@ -221,8 +221,8 @@ function createNotesGenerator({ gemini, userId: defaultUserId } = {}) {
 
 // Production wiring: build a notes generator from a central Gemini module (built
 // from config elsewhere). Returns null when no Gemini module is configured so the
-// notes feature degrades gracefully (mirrors createGeminiFromConfig / the OCR
-// route) rather than crashing the server at boot.
+// notes feature degrades gracefully (mirrors createGeminiFromConfig) rather than
+// crashing the server at boot.
 function createNotesFromGemini(gemini) {
   if (!gemini) return null;
   return createNotesGenerator({ gemini });

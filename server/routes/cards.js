@@ -41,7 +41,7 @@ module.exports = function cardRoutes({ store, notesStore, generator } = {}) {
   const resolveNotesStore = () =>
     notesStore || createNotesStore({ collection: getCollections().notes });
   // Null when no Gemini key is configured — generation then degrades to a 503
-  // rather than crashing, mirroring the OCR route's contract.
+  // rather than crashing.
   const resolveGenerator = () =>
     generator !== undefined ? generator : createCardsFromGemini(createGeminiFromConfig(config));
 

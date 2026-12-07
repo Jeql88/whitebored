@@ -105,13 +105,12 @@ describe("CanvasMenu", () => {
     gridMode: false,
     onExport: vi.fn(),
     onZoomToFit: vi.fn(),
-    onExtractText: vi.fn(),
     onToggleGrid: vi.fn(),
     onClearCanvas: vi.fn(),
     ...over,
   });
 
-  it("groups its items as export | view | clear, and has no Back to dashboard", () => {
+  it("groups its items as export | view | clear, with no Back to dashboard or OCR", () => {
     render(<CanvasMenu {...menuProps()} />);
     // Walk the menu in order, cutting a new group at every separator.
     const groups = [[]];
@@ -119,13 +118,14 @@ describe("CanvasMenu", () => {
       if (node.tagName === "HR") groups.push([]);
       else groups.at(-1).push(node.textContent);
     }
-    // "Extract text (OCR)" is removed by the OCR slice; it sits last in the view group until then.
     expect(groups).toEqual([
       ["Export PNG", "Export PDF"],
-      ["Zoom to fit", "Show grid", "Canvas background", "Extract text (OCR)"],
+      ["Zoom to fit", "Show grid", "Canvas background"],
       ["Clear canvas"],
     ]);
     expect(screen.queryByText(/back to dashboard/i)).toBeNull();
+    // The board is read one way only — through chat.
+    expect(screen.queryByText(/extract text|ocr/i)).toBeNull();
   });
 
   it("labels the grid item by current state and fires export with the format", async () => {

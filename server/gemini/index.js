@@ -288,7 +288,7 @@ function createGemini({ client, clock = realClock, backoff, perUser, daily } = {
 
 // Production wiring: build the central module from config with the real Gemini
 // client behind the seam. Returns null when no key is configured so AI features
-// degrade gracefully (mirrors the OCR route's GOOGLE_VISION_KEY handling) rather
+// degrade gracefully rather
 // than crashing the server at boot. Lazily requires the real client so the test
 // path never loads the SDK.
 function createGeminiFromConfig(config, opts = {}) {

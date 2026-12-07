@@ -23,13 +23,12 @@ router.get("/stats", async (req, res) => {
     const sevenDaysAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
     const activeBoardIds = getActiveBoardIds();
 
-    const [totalUsers, totalBoards, totalComments, newBoards, boardsWithOcr] =
+    const [totalUsers, totalBoards, totalComments, newBoards] =
       await Promise.all([
         users.countDocuments(),
         whiteboards.countDocuments(),
         comments.countDocuments(),
         whiteboards.countDocuments({ createdAt: { $gte: sevenDaysAgo } }),
-        whiteboards.countDocuments({ ocrText: { $exists: true, $ne: "" } }),
       ]);
 
     // Boards created per day for last 7 days
@@ -58,7 +57,6 @@ router.get("/stats", async (req, res) => {
       totalBoards,
       totalComments,
       newBoards,
-      boardsWithOcr,
       activeBoards: activeBoardIds.length,
       dailyBoards,
     });
@@ -185,7 +183,6 @@ router.get("/boards", async (req, res) => {
             createdAt: 1,
             updatedAt: 1,
             editors: 1,
-            ocrText: 1,
           },
         })
         .sort({ updatedAt: -1 })
@@ -221,7 +218,6 @@ router.get("/boards", async (req, res) => {
       createdAt: b.createdAt,
       updatedAt: b.updatedAt,
       editorsCount: (b.editors || []).length,
-      hasOcr: !!(b.ocrText),
     }));
 
     res.json({ boards: result, total, page, pages: Math.ceil(total / limit) });

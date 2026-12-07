@@ -9,13 +9,11 @@ import {
 } from "@excalidraw/excalidraw";
 import "@excalidraw/excalidraw/index.css";
 import jsPDF from "jspdf";
-import { X } from "lucide-react";
 
 import { SOCKET_BASE } from "../../api/config";
 import {
   updateWhiteboard,
   saveThumbnail,
-  extractText,
   updateShareSettings,
   getCollaborators,
   getBoardDocuments,
@@ -139,8 +137,6 @@ export default function WhiteboardEditor() {
   const [socket, setSocket] = useState(null);
   const [disconnected, setDisconnected] = useState(false);
   const [toast, setToast] = useState("");
-  const [ocrResult, setOcrResult] = useState(null);
-  const [ocrCopied, setOcrCopied] = useState(false);
   const [shareMode, setShareMode] = useState("edit");   // "edit" | "view"
   const [shareAccess, setShareAccess] = useState("anyone"); // "anyone" | "auth"
   const [showSharePanel, setShowSharePanel] = useState(false);
@@ -931,42 +927,6 @@ export default function WhiteboardEditor() {
     setTimeout(() => setToast(""), 4000);
   };
 
-  // Render the board to a downscaled image and send it for handwriting OCR;
-  // the recognized text is added to this board's search index server-side.
-  const extractTextNow = async () => {
-    if (isGuest) return showToast("Sign in to use OCR text extraction.");
-    const api = apiRef.current;
-    if (!api) return;
-    const els = api.getSceneElements();
-    if (!els.length) return showToast("Nothing to extract yet.");
-    showToast("Extracting text…");
-    try {
-      const blob = await exportToBlob({
-        elements: els,
-        appState: { ...api.getAppState(), exportBackground: true },
-        files: api.getFiles(),
-        mimeType: "image/jpeg",
-        quality: 0.85,
-        getDimensions: (w, h) => {
-          const max = 1600;
-          const scale = Math.min(1, max / Math.max(w, h));
-          return { width: w * scale, height: h * scale, scale };
-        },
-      });
-      const dataUrl = await new Promise((res2) => {
-        const r = new FileReader();
-        r.onload = () => res2(r.result);
-        r.readAsDataURL(blob);
-      });
-      const result = await extractText(whiteboardId, dataUrl);
-      if (result.error) return showToast(result.error);
-      if (!result.words) return showToast("No text detected.");
-      setOcrResult(result.text);
-    } catch {
-      showToast("Couldn't extract text. Try again.");
-    }
-  };
-
   // Excalidraw caches its canvas size, so when the docked sidebar opens or closes
   // the container changes width but the canvas does not — leaving pointer input
   // offset from the cursor. refresh() makes it re-measure. Deferred a frame so it
@@ -1380,7 +1340,6 @@ export default function WhiteboardEditor() {
             gridMode={gridMode}
             onExport={doExport}
             onZoomToFit={zoomToFit}
-            onExtractText={extractTextNow}
             onToggleGrid={toggleGrid}
             onClearCanvas={clearCanvas}
           />
@@ -1443,43 +1402,6 @@ export default function WhiteboardEditor() {
         )}
       </div>
 
-      {/* OCR result modal */}
-      {ocrResult !== null && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-4"
-          onClick={() => { setOcrResult(null); setOcrCopied(false); }}
-        >
-          <div
-            className="relative flex w-full max-w-lg flex-col rounded-xl bg-[var(--surface-card)] border border-[var(--surface-border)] shadow-2xl"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-center justify-between border-b border-[var(--surface-border)] px-5 py-3">
-              <span className="font-semibold text-[var(--surface-text)]">Extracted Text</span>
-              <button
-                onClick={() => { setOcrResult(null); setOcrCopied(false); }}
-                className="rounded-lg p-1 text-[var(--surface-muted)] hover:bg-[var(--surface-border)] transition-colors"
-              >
-                <X size={18} />
-              </button>
-            </div>
-            <pre className="max-h-80 overflow-y-auto whitespace-pre-wrap break-words px-5 py-4 text-sm text-[var(--surface-text)] font-sans leading-relaxed">
-              {ocrResult}
-            </pre>
-            <div className="flex justify-end border-t border-[var(--surface-border)] px-5 py-3">
-              <button
-                onClick={() => {
-                  navigator.clipboard.writeText(ocrResult);
-                  setOcrCopied(true);
-                  setTimeout(() => setOcrCopied(false), 2000);
-                }}
-                className="inline-flex items-center gap-2 rounded-lg bg-brand-600 px-4 py-2 text-sm font-medium text-white hover:bg-brand-700 transition-colors"
-              >
-                {ocrCopied ? "Copied!" : "Copy all"}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 }

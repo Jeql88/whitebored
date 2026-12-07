@@ -58,10 +58,6 @@ export function duplicateWhiteboard(id) {
   return apiFetch(`${WB}/${id}/duplicate`, { method: "POST" });
 }
 
-export async function extractText(id, image) {
-  return apiFetch(`${WB}/${id}/ocr`, { method: "POST", body: { image } });
-}
-
 export function getComments(whiteboardId) {
   return apiFetch(`${WB}/${whiteboardId}/comments`);
 }

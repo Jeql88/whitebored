@@ -11,8 +11,7 @@
 //   GET    /:id/documents/:docId/raw → the raw file bytes (streamed from GridFS)
 //   DELETE /:id/documents/:docId     → { success: true }
 //
-// Upload body (JSON, mirrors the OCR route's base64 convention so no multipart
-// infra is needed):
+// Upload body (JSON with base64 data, so no multipart infra is needed):
 //   { kind: "pdf"|"image"|"text", filename, contentType,
 //     data: base64 string,            // the raw file bytes
 //     pageTexts?: string[],           // PDF: text extracted per page CLIENT-SIDE
@@ -119,7 +118,7 @@ module.exports = function documentRoutes({ store } = {}) {
       return res.status(400).json({ error: "Missing file data" });
     }
 
-    // Accept a data URL or raw base64 (same convention as the OCR route).
+    // Accept a data URL or raw base64.
     const base64 = data.includes(",") ? data.split(",")[1] : data;
     let buffer;
     try {

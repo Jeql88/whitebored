@@ -429,3 +429,24 @@ test("/read-board after the client's own read failed says so instead of reportin
   const reply = socket.emitted.find((e) => e.event === "aiChatReply");
   assert.match(reply.payload.message.text, /previous reading is still in use/);
 });
+
+// With OCR gone, chat is how a user gets their board's text: the question must be
+// answered from the board reading, not mistaken for a re-read or a notes request.
+test("asking chat for the board's text answers from the board reading", async () => {
+  let asked;
+  let reread = false;
+  const socket = chatSocket();
+  registerChatHandlers(socket, {
+    responder: { answer: async (q) => { asked = q; return { role: "assistant", text: "Mitosis, Meiosis" }; } },
+    boardText: async () => "Mitosis Meiosis",
+    forceRead: async () => { reread = true; return { entries: [] }; },
+    makeNotes: async () => { throw new Error("must not write notes"); },
+  });
+
+  await socket.fire("aiChatMessage", { boardId: "b1", text: "what text is on my board?" });
+
+  assert.equal(reread, false);
+  assert.equal(asked.boardText, "Mitosis Meiosis");
+  const reply = socket.emitted.find((e) => e.event === "aiChatReply");
+  assert.equal(reply.payload.message.text, "Mitosis, Meiosis");
+});

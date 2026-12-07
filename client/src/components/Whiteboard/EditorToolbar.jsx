@@ -13,7 +13,6 @@ import {
   FileText,
   Trash2,
   Maximize,
-  ScanText,
   LogIn,
 } from "lucide-react";
 import UserMenu from "../UserMenu";
@@ -149,7 +148,7 @@ export default function EditorToolbar({
 // Contents of the canvas menu, rendered inside <Excalidraw> through its own
 // main-menu slot. Owns the Clear canvas confirmation: `onClearCanvas` only
 // fires once the user confirms.
-export function CanvasMenu({ gridMode, onExport, onZoomToFit, onExtractText, onToggleGrid, onClearCanvas }) {
+export function CanvasMenu({ gridMode, onExport, onZoomToFit, onToggleGrid, onClearCanvas }) {
   const [confirmingClear, setConfirmingClear] = useState(false);
   return (
     <>
@@ -170,10 +169,6 @@ export function CanvasMenu({ gridMode, onExport, onZoomToFit, onExtractText, onT
           {gridMode ? "Hide grid" : "Show grid"}
         </MainMenu.Item>
         <MainMenu.DefaultItems.ChangeCanvasBackground />
-        {/* Temporary: the OCR slice deletes this item. */}
-        <MainMenu.Item onSelect={onExtractText} icon={<ScanText size={16} />}>
-          Extract text (OCR)
-        </MainMenu.Item>
         <MainMenu.Separator />
         {/* Destructive action sits alone, away from the everyday view items. */}
         <MainMenu.Item onSelect={() => setConfirmingClear(true)} icon={<Trash2 size={16} />}>

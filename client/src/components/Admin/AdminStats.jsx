@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { Users, Layout, MessageSquare, Radio, ScanText } from "lucide-react";
+import { Users, Layout, MessageSquare, Radio } from "lucide-react";
 import { getAdminStats } from "../../api/admin";
 
 function StatCard({ icon: Icon, label, value, color = "text-brand-600" }) {
@@ -46,7 +46,6 @@ export default function AdminStats() {
         <StatCard icon={MessageSquare} label="Total comments" value={stats.totalComments} />
         <StatCard icon={Layout} label="New boards (7d)" value={stats.newBoards} />
         <StatCard icon={Radio} label="Active now" value={stats.activeBoards} color="text-green-600" />
-        <StatCard icon={ScanText} label="Boards with OCR" value={stats.boardsWithOcr} />
       </div>
 
       {/* Daily boards chart */}

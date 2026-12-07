@@ -1,6 +1,6 @@
 import React, { useEffect, useState, useCallback } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
-import { Search, Trash2, ExternalLink, ScanText, ChevronLeft, ChevronRight } from "lucide-react";
+import { Search, Trash2, ExternalLink, ChevronLeft, ChevronRight } from "lucide-react";
 import { getAdminBoards, deleteAdminBoard } from "../../api/admin";
 import { formatDistanceToNow } from "date-fns";
 
@@ -75,7 +75,6 @@ export default function AdminBoards() {
               <div className="flex flex-1 flex-col justify-center border-t border-[var(--surface-border)] px-3">
                 <div className="flex items-center gap-1.5">
                   <span className="truncate text-sm font-semibold text-[var(--surface-text)]">{b.name}</span>
-                  {b.hasOcr && <ScanText size={12} className="shrink-0 text-brand-500" title="Has OCR text" />}
                 </div>
                 <p className="text-xs text-[var(--surface-muted)] truncate">{b.ownerName}</p>
               </div>

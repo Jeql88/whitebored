@@ -31,7 +31,7 @@ function initSocket(io) {
   // Build the Notes streaming pipeline once (D6/D9). All Gemini access is through
   // the central module; if no key is configured the generator is null and the
   // notes handler is simply not registered — the feature degrades gracefully
-  // (mirrors the OCR route's 503 path) rather than crashing collab.
+  // rather than crashing collab.
   const gemini = createGeminiFromConfig(config);
   const notesGenerator = createNotesFromGemini(gemini);
 

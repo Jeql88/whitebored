@@ -12,10 +12,8 @@
 //
 //   { phase:"transcription", hasUnclear, entries:[{ cropId, segments, ... }] }
 //
-// This is deliberately separate from the older /ocr route: that one uses Google
-// Vision and returns flat text for the search index, which has no per-crop
-// structure and no notion of an uncertain read, so it cannot drive the review
-// step. Notes generation is gated on the artifact this produces.
+// This is the only board reader (the older Google Vision /ocr route is gone).
+// Notes generation is gated on the artifact this produces.
 //
 // Degrades: with no Gemini key configured the route reports 503 and the client
 // keeps its existing plain-text OCR path.
