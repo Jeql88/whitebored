@@ -15,8 +15,7 @@ const { parseCommand } = require("./commands");
 //   out: "aiChatReply"   { boardId, message }   the assistant message (see index.js)
 //        "aiChatError"   { boardId, error }     denied access or an unexpected fault
 //
-// This is a SEPARATE channel from the human "Room" chat (chatMessage/chatHistory in
-// presence.js), which is untouched — the two chats coexist (D10). Access is checked
+// Access is checked
 // through the injected `canAccess(user, boardId)` seam (mirroring the notes/scene
 // handlers) so a client can't ask the AI about a board it can't reach; the board
 // context is fetched through the injected `boardText(boardId)` seam so this file

@@ -3,7 +3,7 @@
 
 const { socketAuth } = require("../middleware/auth");
 const { registerSceneHandlers, loadScene } = require("./scene");
-const { registerPresenceHandlers, getChatHistory } = require("./presence");
+const { registerPresenceHandlers } = require("./presence");
 const { registerNotesHandlers } = require("../notes/socketNotes");
 const { createNotesFromGemini } = require("../notes");
 const { createNotesStore } = require("../notes/store");
@@ -144,8 +144,6 @@ function initSocket(io) {
         socket.emit("sceneInit", { shareMode });
       }
 
-      socket.emit("chatHistory", getChatHistory(whiteboardId));
-
       // Track authenticated link visitors so the board appears in their
       // "Shared with me" dashboard — but only if they're not the owner or
       // an explicit collaborator (they already have a stronger relationship).
@@ -197,7 +195,7 @@ function initSocket(io) {
       });
     }
 
-    // AI-chat channel (D10) — the "Chat" tab, separate from the human "Room" chat.
+    // AI-chat channel (D10) — the "Chat" tab.
     // Gated on the responder being wired (Gemini configured with embeddings); access
     // rides the same canAccessBoard seam, board context through boardTextFor.
     if (chatResponder) {

@@ -1,15 +1,10 @@
-// Presence (avatars), live cursors, and chat relay.
+// Presence (avatars) and live cursors.
 //
 // Presence is tracked in-memory per board. This is correct for a single
 // process (the Render free tier runs one instance); horizontal scaling would
 // require a shared store such as the Socket.IO Redis adapter.
 
 const whiteboardUsers = {}; // { [whiteboardId]: [{ userId, username, socketId }] }
-
-// In-memory chat history per board. Persists while the board has people; we
-// clear it once everyone has left (session-scoped, no DB). Capped per board.
-const chatHistory = {}; // { [whiteboardId]: [msg, ...] }
-const CHAT_MAX = 200;
 
 // Board ids that currently have at least one distinct user present.
 function getActiveBoardIds() {
@@ -36,15 +31,10 @@ function getActiveBoardUsers() {
   return map;
 }
 
-function getChatHistory(whiteboardId) {
-  return chatHistory[whiteboardId] || [];
-}
-
 // Free all in-memory state for a board (called when it's deleted, and as part
 // of empty-room cleanup). Also clears the scene merge lock.
 function clearBoardState(whiteboardId) {
   delete whiteboardUsers[whiteboardId];
-  delete chatHistory[whiteboardId];
   try {
     require("./scene").clearBoardLock(whiteboardId);
   } catch {
@@ -109,41 +99,6 @@ function registerPresenceHandlers(io, socket) {
     socket.to(payload.whiteboardId).emit("cursorUpdate", payload);
   });
 
-  // A late-opening chat panel asks for the current session history.
-  socket.on("requestChatHistory", (whiteboardId) => {
-    if (!whiteboardId) return;
-    socket.emit("chatHistory", getChatHistory(whiteboardId));
-  });
-
-  // Chat relay (broadcast to the whole room, sender included) + retain in
-  // memory for the session so a reload/reopen sees the history.
-  // Rate limit: max 5 messages per 5 seconds per socket to prevent spam floods.
-  let chatTokens = 5;
-  let chatRefillAt = Date.now() + 5000;
-  socket.on("chatMessage", (msg) => {
-    const now = Date.now();
-    if (now >= chatRefillAt) { chatTokens = 5; chatRefillAt = now + 5000; }
-    if (chatTokens <= 0) return;
-    chatTokens--;
-    if (!msg?.whiteboardId || typeof msg.whiteboardId !== "string") return;
-    if (!socket.rooms.has(msg.whiteboardId)) return; // must be in the board
-    if (typeof msg.text !== "string" || !msg.text.trim()) return;
-    // Normalize + cap to keep memory bounded; stamp a stable id for React keys.
-    // Use server-authoritative identity — never trust client-supplied user fields.
-    const clean = {
-      id: `${socket.id}-${Date.now()}-${(chatHistory[msg.whiteboardId] || []).length}`,
-      whiteboardId: msg.whiteboardId,
-      text: msg.text.slice(0, 2000),
-      user: String(socket.user?.username || "Guest").slice(0, 60),
-      userId: String(socket.user?.userId || socket.id).slice(0, 64),
-      time: new Date().toISOString(),
-    };
-    const list = (chatHistory[clean.whiteboardId] ||= []);
-    list.push(clean);
-    if (list.length > CHAT_MAX) list.splice(0, list.length - CHAT_MAX);
-    io.to(clean.whiteboardId).emit("chatMessage", clean);
-  });
-
   // Clean up presence + notify collaborators on disconnect.
   socket.on("disconnect", () => {
     // Snapshot board ids first — removeSocketFromBoard can delete entries.
@@ -151,9 +106,9 @@ function registerPresenceHandlers(io, socket) {
       removeSocketFromBoard(io, socket, whiteboardId);
     }
 
-    // Clear session chat once the board's room is truly empty. Room membership
+    // Free board state once the board's room is truly empty. Room membership
     // (not the presence list) is the authoritative "anyone left?" signal — a
-    // socket may join + chat without ever sending a presence event.
+    // socket may join without ever sending a presence event.
     const boardId = socket.whiteboardId;
     if (boardId) {
       // The disconnecting socket is removed from the room by the time
@@ -170,7 +125,6 @@ module.exports = {
   registerPresenceHandlers,
   getActiveBoardIds,
   getActiveBoardUsers,
-  getChatHistory,
   clearBoardState,
   whiteboardUsers,
 };
