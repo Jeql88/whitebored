@@ -4,31 +4,12 @@ import { useSession } from "../../lib/auth-client";
 import { io } from "socket.io-client";
 import {
   Excalidraw,
-  MainMenu,
   exportToBlob,
   CaptureUpdateAction,
 } from "@excalidraw/excalidraw";
 import "@excalidraw/excalidraw/index.css";
 import jsPDF from "jspdf";
-import {
-  ArrowLeft,
-  MessageSquare,
-  Sparkles,
-  Link2,
-  Check,
-  Sun,
-  Moon,
-  Grid3x3,
-  FileImage,
-  FileText,
-  NotebookPen,
-  GraduationCap,
-  Trash2,
-  Maximize,
-  ScanText,
-  X,
-  LogIn,
-} from "lucide-react";
+import { X } from "lucide-react";
 
 import { SOCKET_BASE } from "../../api/config";
 import {
@@ -55,16 +36,16 @@ import {
   getTranscription,
 } from "../../api/whiteboard";
 import { useTheme } from "../../theme/ThemeContext";
-import { getColorForName, getInitials } from "../../utils/userColor";
+import { getColorForName } from "../../utils/userColor";
 import CommentsSidebar from "./CommentsSidebar";
 import ChatPanel from "./ChatPanel";
+import EditorToolbar, { CanvasMenu } from "./EditorToolbar";
 import { addToNotesPayload } from "../../utils/addToNotes";
 import { extractPdfPageTexts, hasTextLayer } from "../../utils/pdfText";
 import { buildBoardCrops } from "../../utils/boardCrops";
 import commandsModule from "../../../../server/aichat/commands.js";
 import StudioSidebar from "./StudioSidebar";
 import Minimap from "./Minimap";
-import UserMenu from "../UserMenu";
 import SharePanel from "./SharePanel";
 
 const SCENE_DEBOUNCE_MS = 250;
@@ -1286,135 +1267,62 @@ export default function WhiteboardEditor() {
     }
   };
 
-  const btn =
-    "inline-flex items-center justify-center h-9 w-9 rounded-lg text-[var(--surface-muted)] hover:bg-brand-50 hover:text-brand-600 dark:hover:bg-brand-600/15 transition-colors";
+  const presence = [...new Map(collaborators.map((u) => [u.userId, u])).values()].filter(
+    (u) => u.userId !== me.userId
+  );
+  const followUser = (u) => {
+    const api = apiRef.current;
+    if (!api) return;
+    const next = followedSocketId === u.socketId ? null : u.socketId;
+    setFollowedSocketId(next);
+    api.updateScene({
+      appState: { userToFollow: next ? { socketId: u.socketId, username: u.username } : null },
+      captureUpdate: CaptureUpdateAction.NEVER,
+    });
+  };
 
   return (
     <div className="flex h-dvh w-screen flex-col overflow-hidden bg-[var(--surface-bg)]">
-      {/* Top bar */}
-      <header className="z-10 flex shrink-0 items-center gap-1.5 border-b border-[var(--surface-border)] bg-[var(--surface-card)] px-2 py-2 sm:gap-2 sm:px-3">
-        <button
-          onClick={() => navigate("/whiteboards")}
-          className={btn}
-          title="Back to Whitebored"
-        >
-          <ArrowLeft size={18} />
-        </button>
-        <div
-          className="hidden h-7 w-7 items-center justify-center rounded-lg bg-brand-600 text-xs font-bold text-white sm:inline-flex"
-          title="Whitebored"
-        >
-          W
-        </div>
-
-        <input
-          value={boardName}
-          onChange={(e) => setBoardName(e.target.value)}
-          onBlur={commitName}
-          disabled={isGuest}
-          className="w-28 max-w-[220px] rounded-md bg-transparent px-2 py-1 text-sm font-semibold text-[var(--surface-text)] outline-none focus:bg-brand-50 sm:w-auto dark:focus:bg-brand-600/10 disabled:opacity-70"
-          title={isGuest ? "Sign in to rename" : "Rename board"}
-        />
-
-        <div className="flex-1" />
-
-        {/* Presence avatars (deduped by userId, exclude self, clickable to follow camera) */}
-        <div className="mr-1 flex -space-x-2">
-          {[...new Map(collaborators.map((u) => [u.userId, u])).values()]
-            .filter((u) => u.userId !== me.userId)
-            .slice(0, 5)
-            .map((u) => {
-              const isFollowing = followedSocketId === u.socketId;
-              return (
-                <div
-                  key={u.userId}
-                  title={isFollowing ? `Following ${u.username} — click to unfollow` : `Follow ${u.username}'s camera`}
-                  onClick={() => {
-                    const api = apiRef.current;
-                    if (!api) return;
-                    const next = isFollowing ? null : u.socketId;
-                    setFollowedSocketId(next);
-                    api.updateScene({
-                      appState: { userToFollow: next ? { socketId: u.socketId, username: u.username } : null },
-                      captureUpdate: CaptureUpdateAction.NEVER,
-                    });
-                  }}
-                  className={`flex h-7 w-7 cursor-pointer items-center justify-center rounded-full border-2 text-[11px] font-semibold text-white transition-all ${
-                    isFollowing
-                      ? "border-brand-400 ring-2 ring-brand-400"
-                      : "border-[var(--surface-card)] hover:border-brand-400"
-                  }`}
-                  style={{ background: getColorForName(u.username) }}
-                >
-                  {getInitials(u.username)}
-                </div>
-              );
-            })}
-        </div>
-
-        {isGuest && (
-          <a
-            href={`/login?returnTo=${encodeURIComponent(window.location.pathname)}`}
-            className="flex flex-shrink-0 items-center gap-1.5 rounded-lg bg-brand-600 px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-brand-700 transition-colors"
-            title="Sign in"
-          >
-            <LogIn size={14} />
-            <span className="hidden sm:inline">Login</span>
-          </a>
-        )}
-
-        <button onClick={() => setOpenPanel(openPanel === "comments" ? null : "comments")} className={btn} title="Comments">
-          <MessageSquare size={18} />
-        </button>
-        <button
-          onClick={() => setOpenPanel(openPanel === "studio" ? null : "studio")}
-          className={`${btn} ${openPanel === "studio" ? "bg-brand-50 text-brand-600 dark:bg-brand-600/15" : ""}`}
-          title="Study tools"
-        >
-          <Sparkles size={18} />
-        </button>
-        <button onClick={() => navigate(`/whiteboard/${whiteboardId}/study`)} className={btn} title="Study">
-          <GraduationCap size={18} />
-        </button>
-
-        {/* Share / copy link — opens share popup for signed-in users, just copies for guests */}
-        <div className="relative">
-          <button
-            onClick={() => !isGuest ? setShowSharePanel((v) => !v) : copyLink()}
-            className={`${btn} ${showSharePanel ? "bg-brand-50 text-brand-600 dark:bg-brand-600/15" : ""}`}
-            title={isGuest ? "Copy shareable link" : "Share & copy link"}
-          >
-            {copied ? <Check size={18} className="text-green-500" /> : <Link2 size={18} />}
-          </button>
-
-          {showSharePanel && !isGuest && (
-            <SharePanel
-              ref={sharePanelRef}
-              whiteboardId={whiteboardId}
-              shareMode={shareMode}
-              shareAccess={shareAccess}
-              boardCollaborators={boardCollaborators}
-              setBoardCollaborators={setBoardCollaborators}
-              isOwner={isOwner}
-              ownerName={isOwner ? me.username : ""}
-              currentUserId={me.userId}
-              onShareModeChange={(m) => {
-                updateShareSettings(whiteboardId, { shareMode: m })
-                  .then(() => { setShareMode(m); socket?.emit("shareModeChanged", { whiteboardId, shareMode: m }); })
-                  .catch(() => showToast("Couldn't update share settings."));
-              }}
-              onShareAccessChange={saveShareAccess}
-              onClose={() => setShowSharePanel(false)}
-              onCopyLink={copyLink}
-              copied={copied}
-            />
-          )}
-        </div>
-        <button onClick={toggleTheme} className={btn} title="Toggle theme">
-          {theme === "dark" ? <Sun size={18} /> : <Moon size={18} />}
-        </button>
-        {!isGuest && <UserMenu />}
-      </header>
+      <EditorToolbar
+        boardName={boardName}
+        presence={presence}
+        followedSocketId={followedSocketId}
+        role={isGuest ? "guest" : "user"}
+        openPanel={openPanel}
+        theme={theme}
+        copied={copied}
+        shareOpen={showSharePanel && !isGuest}
+        sharePanel={
+          <SharePanel
+            ref={sharePanelRef}
+            whiteboardId={whiteboardId}
+            shareMode={shareMode}
+            shareAccess={shareAccess}
+            boardCollaborators={boardCollaborators}
+            setBoardCollaborators={setBoardCollaborators}
+            isOwner={isOwner}
+            ownerName={isOwner ? me.username : ""}
+            currentUserId={me.userId}
+            onShareModeChange={(m) => {
+              updateShareSettings(whiteboardId, { shareMode: m })
+                .then(() => { setShareMode(m); socket?.emit("shareModeChanged", { whiteboardId, shareMode: m }); })
+                .catch(() => showToast("Couldn't update share settings."));
+            }}
+            onShareAccessChange={saveShareAccess}
+            onClose={() => setShowSharePanel(false)}
+            onCopyLink={copyLink}
+            copied={copied}
+          />
+        }
+        onBack={() => navigate("/whiteboards")}
+        onBoardNameChange={setBoardName}
+        onRenameCommit={commitName}
+        onFollow={followUser}
+        onTogglePanel={(panel) => setOpenPanel(openPanel === panel ? null : panel)}
+        // Share: opens the share panel for signed-in users, just copies for guests.
+        onShare={() => (!isGuest ? setShowSharePanel((v) => !v) : copyLink())}
+        onToggleTheme={toggleTheme}
+      />
 
       {/* Canvas + docked tool column. A flex ROW so the docked sidebar is a real
           sibling and the canvas reflows around it, rather than the sidebar
@@ -1460,37 +1368,14 @@ export default function WhiteboardEditor() {
             },
           }}
         >
-          {/* Custom menu fully replaces the default — removes excalidraw.com
-              promo/social links and consolidates our actions. */}
-          <MainMenu>
-            <MainMenu.Item onSelect={() => doExport("png")} icon={<FileImage size={16} />}>
-              Export PNG
-            </MainMenu.Item>
-            <MainMenu.Item onSelect={() => doExport("pdf")} icon={<FileText size={16} />}>
-              Export PDF
-            </MainMenu.Item>
-            <MainMenu.Separator />
-            <MainMenu.Item onSelect={zoomToFit} icon={<Maximize size={16} />}>
-              Zoom to fit
-            </MainMenu.Item>
-            <MainMenu.Item onSelect={extractTextNow} icon={<ScanText size={16} />}>
-              Extract text (OCR)
-            </MainMenu.Item>
-            <MainMenu.Item onSelect={toggleGrid} icon={<Grid3x3 size={16} />}>
-              {gridMode ? "Hide grid" : "Show grid"}
-            </MainMenu.Item>
-            <MainMenu.Item onSelect={clearCanvas} icon={<Trash2 size={16} />}>
-              Clear canvas
-            </MainMenu.Item>
-            <MainMenu.Separator />
-            <MainMenu.Item
-              onSelect={() => navigate("/whiteboards")}
-              icon={<ArrowLeft size={16} />}
-            >
-              Back to dashboard
-            </MainMenu.Item>
-            <MainMenu.DefaultItems.ChangeCanvasBackground />
-          </MainMenu>
+          <CanvasMenu
+            gridMode={gridMode}
+            onExport={doExport}
+            onZoomToFit={zoomToFit}
+            onExtractText={extractTextNow}
+            onToggleGrid={toggleGrid}
+            onClearCanvas={clearCanvas}
+          />
         </Excalidraw>
 
         <Minimap apiRef={apiRef} />

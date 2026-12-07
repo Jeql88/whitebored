@@ -1,0 +1,149 @@
+import React from "react";
+import { describe, it, expect, vi } from "vitest";
+import { render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import EditorToolbar, { CanvasMenu } from "./EditorToolbar";
+
+// Excalidraw's MainMenu only works inside an Excalidraw instance, which jsdom
+// can't host. Stand in a faithful-enough menu: items are buttons, groups divide.
+vi.mock("@excalidraw/excalidraw", () => {
+  const MainMenu = ({ children }) => <div role="menu">{children}</div>;
+  MainMenu.Item = ({ children, onSelect }) => (
+    <button role="menuitem" onClick={onSelect}>{children}</button>
+  );
+  MainMenu.Separator = () => <hr />;
+  MainMenu.DefaultItems = { ChangeCanvasBackground: () => <div>Canvas background</div> };
+  return { MainMenu };
+});
+vi.mock("../UserMenu", () => ({ default: () => <button>Account menu</button> }));
+
+const baseProps = (over = {}) => ({
+  boardName: "Physics",
+  role: "user",
+  openPanel: null,
+  theme: "light",
+  presence: [],
+  ...over,
+});
+
+const labels = () =>
+  screen.getAllByRole("button").map((b) => b.getAttribute("aria-label") || b.textContent);
+
+describe("EditorToolbar", () => {
+  it("renders the signed-in button set in order, with no Study and no Sign in", () => {
+    render(<EditorToolbar {...baseProps()} />);
+    expect(labels()).toEqual(["Back", "Comments", "AI", "Share", "Toggle theme", "Account menu"]);
+    expect(screen.getByLabelText("Board name")).toHaveValue("Physics");
+    expect(screen.queryByText(/study/i)).toBeNull();
+    expect(screen.queryByRole("link", { name: /sign in/i })).toBeNull();
+  });
+
+  it("shows Sign in for guests, before Comments, and no account menu", () => {
+    render(<EditorToolbar {...baseProps({ role: "guest" })} />);
+    const signIn = screen.getByRole("link", { name: /sign in/i });
+    expect(signIn).toHaveAttribute("href", expect.stringContaining("/login?returnTo="));
+    const comments = screen.getByRole("button", { name: "Comments" });
+    expect(signIn.compareDocumentPosition(comments) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.queryByText("Account menu")).toBeNull();
+  });
+
+  it("marks only the open panel's button active", () => {
+    const { rerender } = render(<EditorToolbar {...baseProps({ openPanel: "comments" })} />);
+    expect(screen.getByRole("button", { name: "Comments" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", { name: "AI" })).toHaveAttribute("aria-pressed", "false");
+    rerender(<EditorToolbar {...baseProps({ openPanel: "studio" })} />);
+    expect(screen.getByRole("button", { name: "AI" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", { name: "Comments" })).toHaveAttribute("aria-pressed", "false");
+  });
+
+  it("asks to toggle the panel it was clicked for", async () => {
+    const onTogglePanel = vi.fn();
+    render(<EditorToolbar {...baseProps({ onTogglePanel })} />);
+    await userEvent.click(screen.getByRole("button", { name: "Comments" }));
+    await userEvent.click(screen.getByRole("button", { name: "AI" }));
+    expect(onTogglePanel.mock.calls).toEqual([["comments"], ["studio"]]);
+  });
+
+  it("fires back, share and theme callbacks", async () => {
+    const p = { onBack: vi.fn(), onShare: vi.fn(), onToggleTheme: vi.fn() };
+    render(<EditorToolbar {...baseProps(p)} />);
+    await userEvent.click(screen.getByRole("button", { name: "Back" }));
+    await userEvent.click(screen.getByRole("button", { name: "Share" }));
+    await userEvent.click(screen.getByRole("button", { name: "Toggle theme" }));
+    expect(p.onBack).toHaveBeenCalled();
+    expect(p.onShare).toHaveBeenCalled();
+    expect(p.onToggleTheme).toHaveBeenCalled();
+  });
+
+  it("shows other people's presence and follows the one clicked", async () => {
+    const onFollow = vi.fn();
+    const presence = [{ userId: "u2", socketId: "s2", username: "Ada Lovelace" }];
+    render(<EditorToolbar {...baseProps({ presence, onFollow })} />);
+    await userEvent.click(screen.getByTitle(/follow ada lovelace/i));
+    expect(onFollow).toHaveBeenCalledWith(presence[0]);
+  });
+
+  it("renames through the name field", async () => {
+    const onBoardNameChange = vi.fn();
+    const onRenameCommit = vi.fn();
+    render(<EditorToolbar {...baseProps({ onBoardNameChange, onRenameCommit })} />);
+    const input = screen.getByLabelText("Board name");
+    await userEvent.type(input, "!");
+    expect(onBoardNameChange).toHaveBeenCalledWith("Physics!");
+    await userEvent.tab();
+    expect(onRenameCommit).toHaveBeenCalled();
+  });
+
+  it("disables rename for guests", () => {
+    render(<EditorToolbar {...baseProps({ role: "guest" })} />);
+    expect(screen.getByLabelText("Board name")).toBeDisabled();
+  });
+});
+
+describe("CanvasMenu", () => {
+  const menuProps = (over = {}) => ({
+    gridMode: false,
+    onExport: vi.fn(),
+    onZoomToFit: vi.fn(),
+    onExtractText: vi.fn(),
+    onToggleGrid: vi.fn(),
+    onClearCanvas: vi.fn(),
+    ...over,
+  });
+
+  it("lists its items in order and has no Back to dashboard", () => {
+    render(<CanvasMenu {...menuProps()} />);
+    const items = screen.getAllByRole("menuitem").map((i) => i.textContent);
+    expect(items).toEqual([
+      "Export PNG", "Export PDF", "Zoom to fit", "Extract text (OCR)", "Show grid", "Clear canvas",
+    ]);
+    expect(screen.queryByText(/back to dashboard/i)).toBeNull();
+  });
+
+  it("labels the grid item by current state and fires export with the format", async () => {
+    const p = menuProps({ gridMode: true });
+    render(<CanvasMenu {...p} />);
+    await userEvent.click(screen.getByRole("menuitem", { name: "Hide grid" }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "Export PDF" }));
+    expect(p.onToggleGrid).toHaveBeenCalled();
+    expect(p.onExport).toHaveBeenCalledWith("pdf");
+  });
+
+  it("does not clear until confirmed, and Cancel has the default focus", async () => {
+    const p = menuProps();
+    render(<CanvasMenu {...p} />);
+    await userEvent.click(screen.getByRole("menuitem", { name: "Clear canvas" }));
+    const dialog = screen.getByRole("alertdialog");
+    expect(within(dialog).getByRole("button", { name: "Cancel" })).toHaveFocus();
+    expect(p.onClearCanvas).not.toHaveBeenCalled();
+
+    await userEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(p.onClearCanvas).not.toHaveBeenCalled();
+
+    await userEvent.click(screen.getByRole("menuitem", { name: "Clear canvas" }));
+    await userEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Clear canvas" }));
+    expect(p.onClearCanvas).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+  });
+});
