@@ -769,3 +769,94 @@ test("a correction that does not match the reading is refused and writes nothing
   assert.equal(seams.saved.length, 0);
   assert.ok(socket.emitted.some((e) => e.event === "aiChatError"));
 });
+
+// --- chat history (slice 28) ------------------------------------------------------
+
+const { summarize } = require("./history");
+
+// Faithful to the real store: it keeps the same summary of each turn.
+function fakeHistory() {
+  const rows = new Map(); // "board|user" -> messages
+  const key = (b, u) => `${b}|${u}`;
+  return {
+    rows,
+    append: async (b, u, m) => { rows.set(key(b, u), [...(rows.get(key(b, u)) || []), summarize(m)]); },
+    load: async (b, u) => rows.get(key(b, u)) || [],
+    clear: async (b, u) => { rows.delete(key(b, u)); },
+  };
+}
+
+test("each turn is saved as it is sent and as its reply arrives", async () => {
+  const history = fakeHistory();
+  const socket = chatSocket({ userId: "u1" });
+  registerChatHandlers(socket, { responder: stubResponder, history });
+
+  await socket.fire("aiChatMessage", { boardId: "b1", text: "what is here?" });
+
+  const saved = await history.load("b1", "u1");
+  assert.deepEqual(saved.map((m) => [m.role, m.text]), [["user", "what is here?"], ["assistant", "an answer"]]);
+});
+
+test("a chip is saved under its label, with the job's reply", async () => {
+  const history = fakeHistory();
+  const socket = chatSocket({ userId: "u1" });
+  registerChatHandlers(socket, {
+    responder: stubResponder,
+    history,
+    makeNotes: async () => ({ lines: [{ text: "a" }] }),
+  });
+
+  await socket.fire("aiChatAction", { boardId: "b1", action: "notes" });
+
+  const saved = await history.load("b1", "u1");
+  assert.equal(saved[0].text, "Write notes");
+  assert.deepEqual(saved[1].artifact, { kind: "notes", count: 1 });
+});
+
+test("asking for history returns only the caller's own", async () => {
+  const history = fakeHistory();
+  await history.append("b1", "u1", { role: "user", text: "mine" });
+  await history.append("b1", "u2", { role: "user", text: "theirs" });
+  const socket = chatSocket({ userId: "u1" });
+  registerChatHandlers(socket, { responder: stubResponder, history });
+
+  await socket.fire("aiChatHistory", { boardId: "b1" });
+
+  const sent = socket.emitted.find((e) => e.event === "aiChatHistory");
+  assert.deepEqual(sent.payload.messages.map((m) => m.text), ["mine"]);
+});
+
+test("Clear chat empties only the caller's history", async () => {
+  const history = fakeHistory();
+  await history.append("b1", "u1", { role: "user", text: "mine" });
+  await history.append("b1", "u2", { role: "user", text: "theirs" });
+  const socket = chatSocket({ userId: "u1" });
+  registerChatHandlers(socket, { responder: stubResponder, history });
+
+  await socket.fire("aiChatClear", { boardId: "b1" });
+
+  assert.deepEqual(await history.load("b1", "u1"), []);
+  assert.equal((await history.load("b1", "u2")).length, 1);
+  assert.ok(socket.emitted.some((e) => e.event === "aiChatCleared"));
+});
+
+test("a guest's chat is never saved", async () => {
+  const history = fakeHistory();
+  const socket = chatSocket({ userId: "guest-1", isGuest: true });
+  registerChatHandlers(socket, { responder: stubResponder, history });
+
+  await socket.fire("aiChatMessage", { boardId: "b1", text: "hi" });
+
+  assert.equal(history.rows.size, 0);
+});
+
+test("history is not served for a board the user cannot reach", async () => {
+  const history = fakeHistory();
+  await history.append("b1", "u1", { role: "user", text: "mine" });
+  const socket = chatSocket({ userId: "u1" });
+  registerChatHandlers(socket, { responder: stubResponder, history, canAccess: async () => false });
+
+  await socket.fire("aiChatHistory", { boardId: "b1" });
+
+  assert.ok(!socket.emitted.some((e) => e.event === "aiChatHistory"));
+});

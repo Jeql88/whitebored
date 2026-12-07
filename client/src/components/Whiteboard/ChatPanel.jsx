@@ -85,6 +85,7 @@ export default function ChatPanel({
   scopeControl = null,
   onReviewConfirm,
   onReviewCancel,
+  onClear,
 }) {
   const chipHandlers = { onNotes, onFlashcards, onPractise };
   const busy = Boolean(job) || pending;
@@ -122,6 +123,15 @@ export default function ChatPanel({
     >
       <header className="flex items-center justify-between border-b border-[var(--surface-border)] px-4 py-2.5">
         <h2 className="text-sm font-semibold text-[var(--surface-text)]">Chat</h2>
+        {onClear && messages.length > 0 && (
+          <button
+            type="button"
+            onClick={() => onClear()}
+            className="ml-auto mr-1 rounded px-1.5 py-0.5 text-[11px] text-[var(--surface-muted)] hover:bg-[var(--surface-hover)] hover:text-[var(--surface-text)]"
+          >
+            Clear chat
+          </button>
+        )}
         {onClose && (
           <button
             type="button"
@@ -160,7 +170,8 @@ export default function ChatPanel({
                 <span className="whitespace-pre-wrap">{msg.text}</span>
                 {/* Notes have one home, the Notes tab: a reply that wrote them is a
                     summary and a way there, never a second copy of the document. */}
-                {!isUser && msg.artifact?.kind === "review" && (
+                {/* A review restored from history has no words left to answer. */}
+                {!isUser && msg.artifact?.kind === "review" && msg.artifact.entries?.length > 0 && (
                   <TranscriptionReview
                     entries={msg.artifact.entries}
                     status={msg.artifact.status}
@@ -168,7 +179,7 @@ export default function ChatPanel({
                     onCancel={() => onReviewCancel?.(i)}
                   />
                 )}
-                {!isUser && msg.artifact?.kind === "notes" && msg.artifact.lines?.length > 0 && (
+                {!isUser && msg.artifact?.kind === "notes" && (msg.artifact.lines?.length || msg.artifact.count) > 0 && (
                   <button
                     type="button"
                     onClick={() => onOpenNotes?.()}
@@ -280,4 +291,5 @@ ChatPanel.propTypes = {
   scopeControl: PropTypes.node,
   onReviewConfirm: PropTypes.func, // (messageIndex, corrections)
   onReviewCancel: PropTypes.func,  // (messageIndex)
+  onClear: PropTypes.func,
 };

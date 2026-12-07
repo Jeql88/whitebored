@@ -229,7 +229,7 @@ router.get("/boards", async (req, res) => {
 
 router.delete("/boards/:id", async (req, res) => {
   try {
-    const { whiteboards, scenes, comments } = getCollections();
+    const { whiteboards, scenes, comments, chatHistory } = getCollections();
     const boardId = req.params.id;
     let _id;
     try { _id = new ObjectId(boardId); } catch { return res.status(400).json({ error: "Invalid board ID" }); }
@@ -237,6 +237,7 @@ router.delete("/boards/:id", async (req, res) => {
       whiteboards.deleteOne({ _id }),
       scenes.deleteOne({ whiteboardId: boardId }),
       comments.deleteMany({ whiteboardId: boardId }),
+      chatHistory.deleteMany({ boardId }),
     ]);
     res.json({ success: true });
   } catch (err) {

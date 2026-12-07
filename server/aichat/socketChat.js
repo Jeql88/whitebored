@@ -5,6 +5,9 @@ const { applyDiff, includesBoard, retrievalDocIds } = require("../scope");
 const { parseTypedScope } = require("../scope/typed");
 const { needsReview, unclearEntries, countUnclear, applyCorrections } = require("../transcription/review");
 
+// What a chip's turn says in the transcript. The client shows the same words.
+const CHIP_LABELS = { notes: "Write notes", cards: "Make flashcards" };
+
 // The AI-chat Socket.IO channel (slice #13, D10) — the "Chat" tab's transport. It
 // wires the chat responder to a socket without the responder or its tests ever
 // knowing about Socket.IO: the socket is the seam, driven in tests with a fake that
@@ -19,10 +22,14 @@ const { needsReview, unclearEntries, countUnclear, applyCorrections } = require(
 //                                                  a chip — no text parsing
 //        "aiChatReview"    { boardId, decision: "confirm"|"cancel", corrections? }
 //                                                  the answer to a review card
+//        "aiChatHistory"   { boardId }            the caller's saved chat for this board
+//        "aiChatClear"     { boardId }            delete the caller's chat for this board
 //   out: "aiChatReply"     { boardId, message }   the assistant message (see index.js)
 //        "aiChatNeedsRead" { boardId, action }    read the board in the browser,
 //                                                  then resend the action with read: true
 //        "aiChatScope"     { boardId, scope }      scope set by typing; the selector follows
+//        "aiChatHistory"   { boardId, messages }   saved turns, oldest first
+//        "aiChatCleared"   { boardId }
 //        "aiChatStatus"    { boardId, status, message }
 //        "aiChatError"     { boardId, error }     denied access or an unexpected fault
 //
@@ -50,6 +57,8 @@ function registerChatHandlers(socket, {
   // shown for review before notes are written from them.
   loadReading,   // (boardId) -> transcription artifact | null
   saveReading,   // (boardId, artifact) -> void
+  // Per-user chat history (slice 28): { append, load, clear } keyed by board + user.
+  history,
 } = {}) {
   if (!responder || typeof responder.answer !== "function") {
     throw new Error("registerChatHandlers: a chat responder is required");
@@ -65,7 +74,25 @@ function registerChatHandlers(socket, {
     return allowed;
   };
 
-  const reply = (boardId, message) => socket.emit("aiChatReply", { boardId, message });
+  // History belongs to the signed-in user; guests chat for the session only.
+  const historyUser = () => {
+    const u = socket.user;
+    return history && u?.userId && !u.isGuest ? u.userId : null;
+  };
+  // Saving is a record of the chat, not part of it: a failed write is logged and
+  // the conversation carries on.
+  const save = async (boardId, message) => {
+    const userId = historyUser();
+    if (!userId) return;
+    await history.append(boardId, userId, message).catch((err) =>
+      console.error("[aichat] history save failed:", err.message)
+    );
+  };
+
+  const reply = async (boardId, message) => {
+    socket.emit("aiChatReply", { boardId, message });
+    await save(boardId, message);
+  };
   const FROM_BOARD = { bucket: "board", label: "from your board", addableToNotes: false };
 
   // The ONE place each job runs, whether it was asked for by a chip, by a typed
@@ -88,7 +115,7 @@ function registerChatHandlers(socket, {
         || (action === "cards" && typeof makeCards === "function")) {
       const scope = await scopeOf(boardId);
       if (scope && !includesBoard(scope)) {
-        reply(boardId, {
+        await reply(boardId, {
           role: "assistant",
           text: `${action === "notes" ? "Notes" : "Flashcards"} are made from your board, so tick Board in “From” first. Making them from documents alone isn't supported yet.`,
           source: FROM_BOARD,
@@ -111,7 +138,7 @@ function registerChatHandlers(socket, {
       const reading = typeof loadReading === "function" ? await loadReading(boardId) : null;
       if (needsReview(reading)) {
         const n = countUnclear(reading);
-        reply(boardId, {
+        await reply(boardId, {
           role: "assistant",
           text: `I couldn't make out ${n} ${n === 1 ? "word" : "words"} on your board. Correct ${n === 1 ? "it" : "them"} or leave ${n === 1 ? "it" : "them"} as ${n === 1 ? "it is" : "they are"}, then confirm and I'll write your notes.`,
           source: FROM_BOARD,
@@ -122,7 +149,7 @@ function registerChatHandlers(socket, {
       socket.emit("aiChatStatus", { boardId, status: "working", message: "Writing your notes…" });
       const record = await makeNotes(boardId, { elements, model, userId });
       const count = record?.lines?.length || 0;
-      reply(boardId, {
+      await reply(boardId, {
         role: "assistant",
         text: count
           ? `Wrote ${count} ${count === 1 ? "note" : "notes"}.`
@@ -139,7 +166,7 @@ function registerChatHandlers(socket, {
       socket.emit("aiChatStatus", { boardId, status: "working", message: "Making your flashcards…" });
       const deck = await makeCards(boardId, { elements, model, userId });
       const count = deck?.cards?.length || 0;
-      reply(boardId, {
+      await reply(boardId, {
         role: "assistant",
         text: count
           ? `I made ${count} flashcards. Tap Practise to study them.`
@@ -165,6 +192,7 @@ function registerChatHandlers(socket, {
       socket.emit("aiChatError", { boardId, error: "unknown_action" });
       return;
     }
+    await save(boardId, { role: "user", text: CHIP_LABELS[action] });
     try {
       const ran = await runJob(boardId, action, { elements, model, read: read === true });
       if (ran === false) socket.emit("aiChatError", { boardId, error: "not_configured" });
@@ -172,6 +200,26 @@ function registerChatHandlers(socket, {
       console.error(`[aichat] ${action} failed:`, err.message);
       socket.emit("aiChatError", { boardId, error: "job_failed" });
     }
+  });
+
+  // The caller's own history for this board, on join. Keyed by the authenticated
+  // user, never by anything the client sends, so one user can't read another's.
+  socket.on("aiChatHistory", async ({ boardId } = {}) => {
+    if (!boardId || typeof boardId !== "string") return;
+    if (!(await allowedOn(boardId))) return;
+    const userId = historyUser();
+    const messages = userId ? await history.load(boardId, userId).catch(() => []) : [];
+    socket.emit("aiChatHistory", { boardId, messages });
+  });
+
+  // Clear chat: the caller's history for this board only. Notes and flashcards
+  // are separate records and are never touched.
+  socket.on("aiChatClear", async ({ boardId } = {}) => {
+    if (!boardId || typeof boardId !== "string") return;
+    if (!(await allowedOn(boardId))) return;
+    const userId = historyUser();
+    if (userId) await history.clear(boardId, userId);
+    socket.emit("aiChatCleared", { boardId });
   });
 
   // The review card's answer. Confirm applies the corrections to the STORED reading
@@ -183,7 +231,7 @@ function registerChatHandlers(socket, {
     if (!(await allowedOn(boardId))) return;
 
     if (decision !== "confirm") {
-      reply(boardId, {
+      await reply(boardId, {
         role: "assistant",
         text: "Okay — nothing was written. Fix the words on your board and tap Notes again when you're ready.",
         source: FROM_BOARD,
@@ -212,6 +260,7 @@ function registerChatHandlers(socket, {
     const question = typeof text === "string" ? text.trim() : "";
     if (!question) return; // empty question — nothing to ask, no model call
     if (!(await allowedOn(boardId))) return;
+    await save(boardId, { role: "user", text: question });
 
     try {
       const { action, attempted } = parseCommand(question);
@@ -219,7 +268,7 @@ function registerChatHandlers(socket, {
       // An unrecognised slash command is a typo, not a question. Answering it as
       // prose would hide the mistake and spend a model call doing so.
       if (action === "unknown") {
-        reply(boardId, {
+        await reply(boardId, {
           role: "assistant",
           text: `I do not know the command ${attempted}. Try /generate-notes, /generate-flashcards or /read-board — or just ask in your own words.`,
           source: { bucket: "general", label: "general knowledge", addableToNotes: false },
@@ -238,7 +287,7 @@ function registerChatHandlers(socket, {
           ? null
           : (fresh?.entries || []).flatMap((e) => e.segments || [])
               .filter((sg) => String(sg?.text || "").trim()).length;
-        reply(boardId, {
+        await reply(boardId, {
           role: "assistant",
           text: fresh?.error
             ? "I could not read the board just now. Your previous reading is still in use."
@@ -263,7 +312,7 @@ function registerChatHandlers(socket, {
             ? docs.map((d) => d.filename)
             : docs.filter((d) => parsed.from.docIds.includes(d.docId)).map((d) => d.filename);
           const parts = [...(next.from.board ? ["your board"] : []), ...names];
-          reply(boardId, {
+          await reply(boardId, {
             role: "assistant",
             text: `Now working from ${parts.length ? parts.join(" and ") : "your board"}.`,
             source: { bucket: "general", label: "scope", addableToNotes: false },
@@ -271,7 +320,7 @@ function registerChatHandlers(socket, {
           return;
         }
         if (parsed?.unknown) {
-          reply(boardId, {
+          await reply(boardId, {
             role: "assistant",
             text: docs.length
               ? `I couldn't find a document called “${parsed.unknown}”. Your documents are: ${docs.map((d) => d.filename).join(", ")}.`
@@ -319,7 +368,7 @@ function registerChatHandlers(socket, {
         // rest of the app does rather than always taking the server default.
         model,
       });
-      reply(boardId, message);
+      await reply(boardId, message);
     } catch (err) {
       // The central module absorbs rate limits into a working state, so a throw here
       // is a real fault — fail loud to the client rather than leaving it waiting.

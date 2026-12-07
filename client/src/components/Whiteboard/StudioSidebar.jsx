@@ -66,6 +66,7 @@ export default function StudioSidebar({
   onScopeChange,
   onReviewConfirm,
   onReviewCancel,
+  onClearChat,
 }) {
   const isSheet = variant === "sheet";
   const headingRef = useRef(null);
@@ -196,6 +197,7 @@ export default function StudioSidebar({
             onOpenNotes={() => onTabChange?.("notes")}
             onReviewConfirm={onReviewConfirm}
             onReviewCancel={onReviewCancel}
+            onClear={onClearChat}
             scopeControl={
               scope ? (
                 <ScopeSelector scope={scope} documents={documents || []} onScopeChange={onScopeChange} />
@@ -276,6 +278,7 @@ StudioSidebar.propTypes = {
   onScopeChange: PropTypes.func,
   onReviewConfirm: PropTypes.func,
   onReviewCancel: PropTypes.func,
+  onClearChat: PropTypes.func,
 };
 
 export { TABS };

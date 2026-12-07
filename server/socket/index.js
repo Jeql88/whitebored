@@ -13,6 +13,7 @@ const { createNotesRegenerator } = require("../notes/regenerate");
 const { createCardsFromGemini } = require("../cards");
 const { createCardsStore, DEFAULT_DECK } = require("../cards/store");
 const { createScopeStore } = require("../scope/store");
+const { createHistoryStore } = require("../aichat/history");
 const { createGeminiFromConfig } = require("../gemini");
 const { registerChatHandlers } = require("../aichat/socketChat");
 const { createChatResponder } = require("../aichat");
@@ -233,6 +234,7 @@ function initSocket(io) {
         loadScope: (boardId) => createScopeStore({ collection: getCollections().scope }).load(boardId),
         saveScope: async (boardId, scope) =>
           (await createScopeStore({ collection: getCollections().scope }).save({ boardId, scope })).scope,
+        history: createHistoryStore({ collection: getCollections().chatHistory }),
         // The stored reading, for the review card. It lives on the notes record,
         // where the transcription route writes it and makeNotes reads it.
         loadReading: async (boardId) =>

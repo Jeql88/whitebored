@@ -356,3 +356,35 @@ describe("StudioSidebar — review card in chat", () => {
     expect(onReviewCancel).toHaveBeenCalledWith(0);
   });
 });
+
+describe("StudioSidebar — chat history", () => {
+  it("Clear chat fires its callback", async () => {
+    const onClearChat = vi.fn();
+    renderSidebar({ activeTab: "chat", messages: [{ role: "user", text: "hi" }], onClearChat });
+
+    await userEvent.click(screen.getByRole("button", { name: /clear chat/i }));
+
+    expect(onClearChat).toHaveBeenCalled();
+  });
+
+  it("a notes reply restored from history still opens the Notes tab", async () => {
+    const onTabChange = vi.fn();
+    renderSidebar({
+      activeTab: "chat",
+      onTabChange,
+      // Saved turns keep a summary of what was made, not the notes themselves.
+      messages: [{ role: "assistant", text: "Wrote 12 notes.", artifact: { kind: "notes", count: 12 } }],
+    });
+
+    await userEvent.click(screen.getByRole("button", { name: /open in notes/i }));
+    expect(onTabChange).toHaveBeenCalledWith("notes");
+  });
+
+  it("a review restored from history is text only — it can no longer be answered", () => {
+    renderSidebar({
+      activeTab: "chat",
+      messages: [{ role: "assistant", text: "I couldn't make out 2 words.", artifact: { kind: "review", count: 2 } }],
+    });
+    expect(screen.queryByRole("region", { name: /transcription review/i })).not.toBeInTheDocument();
+  });
+});

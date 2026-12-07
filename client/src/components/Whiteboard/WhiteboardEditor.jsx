@@ -529,13 +529,33 @@ export default function WhiteboardEditor() {
       if (boardId === whiteboardId && next) setScope(next);
     };
     socket.on("aiChatScope", onScope);
+    // The signed-in user's saved chat for this board. Guests are never saved, and
+    // asking for theirs would wipe the session's chat on a reconnect.
+    const onHistory = ({ boardId, messages }) => {
+      if (boardId === whiteboardId && Array.isArray(messages)) setAiChat(messages);
+    };
+    const onCleared = ({ boardId }) => {
+      if (boardId === whiteboardId) setAiChat([]);
+    };
+    socket.on("aiChatHistory", onHistory);
+    socket.on("aiChatCleared", onCleared);
+    if (!isGuest) socket.emit("aiChatHistory", { boardId: whiteboardId });
     return () => {
+      socket.off("aiChatHistory", onHistory);
+      socket.off("aiChatCleared", onCleared);
       socket.off("aiChatScope", onScope);
       socket.off("aiChatReply", onReply);
       socket.off("aiChatError", onError);
       socket.off("aiChatNeedsRead", onNeedsRead);
     };
-  }, [socket, whiteboardId]);
+  }, [socket, whiteboardId, isGuest]);
+
+  // Clear chat: the caller's own history for this board. Notes and flashcards are
+  // separate records and stay. A guest's chat only ever lived in this tab.
+  const clearAiChat = useCallback(() => {
+    setAiChat([]);
+    if (!isGuest) socketRef.current?.emit("aiChatClear", { boardId: whiteboardId });
+  }, [whiteboardId, isGuest]);
 
   // The geometry only — no images. The server compares it against the board it
   // last read to decide whether a job needs a fresh read.
@@ -1492,6 +1512,7 @@ export default function WhiteboardEditor() {
             onPractise={() => navigate(`/whiteboard/${whiteboardId}/study`)}
             onReviewConfirm={(i, corrections) => answerReview(i, "confirm", corrections)}
             onReviewCancel={(i) => answerReview(i, "cancel")}
+            onClearChat={clearAiChat}
             onAddToNotes={addAiAnswerToNotes}
             documents={documents}
             activeDoc={activeDoc}

@@ -181,7 +181,7 @@ module.exports = function whiteboardRoutes(io) {
   // Delete a board + its scene snapshot + comments (owner only).
   router.delete("/:id", authMiddleware, writeLimit, async (req, res) => {
     if (!toObjectId(req.params.id)) return res.status(400).json({ error: "Invalid ID" });
-    const { whiteboards, scenes, comments } = getCollections();
+    const { whiteboards, scenes, comments, chatHistory } = getCollections();
     const whiteboardId = req.params.id;
     const userId = req.user.userId;
 
@@ -198,8 +198,10 @@ module.exports = function whiteboardRoutes(io) {
       await Promise.all([
         scenes.deleteOne({ whiteboardId }),
         comments.deleteMany({ whiteboardId }),
+        // Everyone's AI chat about a board goes with the board.
+        chatHistory.deleteMany({ boardId: whiteboardId }),
       ]);
-      clearBoardState(whiteboardId); // free in-memory locks/presence/chat
+      clearBoardState(whiteboardId); // free in-memory locks/presence
       res.json({ success: true, message: "Whiteboard deleted" });
     } catch (err) {
       console.error(err);

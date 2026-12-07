@@ -24,6 +24,7 @@ const collections = {
   cards: null, // one card deck per (board, deck) — notes vs document (D17/D18)
   scope: null, // one persisted study scope per board (D19)
   spaces: null, // group-study Space entity (Sketch-to-Notes, D21) — members + boards
+  chatHistory: null, // one AI-chat history per (board, user) — never shared
 };
 
 async function connectDB() {
@@ -42,6 +43,7 @@ async function connectDB() {
   collections.notes = db.collection("notes");
   collections.cards = db.collection("cards");
   collections.scope = db.collection("scope");
+  collections.chatHistory = db.collection("chatHistory");
   // Group-study Spaces (D21). A Space has members and gathers boards that carry its id.
   collections.spaces = db.collection("spaces");
 
@@ -54,6 +56,7 @@ async function connectDB() {
   await collections.cards.createIndex({ boardId: 1, deck: 1 }, { unique: true });
   // One current study scope per board, so the bar restores what the user left.
   await collections.scope.createIndex({ boardId: 1 }, { unique: true });
+  await collections.chatHistory.createIndex({ boardId: 1, userId: 1 }, { unique: true });
 
   // Dashboard lists boards by owner OR editor OR collaborator OR visitor.
   await collections.whiteboards.createIndex({ userId: 1 });
