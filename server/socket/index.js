@@ -10,6 +10,7 @@ const { createNotesStore } = require("../notes/store");
 const { boardVersion } = require("../recognition/boardVersion");
 const { transcriptionText } = require("../notes/verify");
 const { createNotesRegenerator } = require("../notes/regenerate");
+const { createChatNotesMaker } = require("../notes/forChat");
 const { createCardsFromGemini } = require("../cards");
 const { createCardsStore, DEFAULT_DECK } = require("../cards/store");
 const { createScopeStore } = require("../scope/store");
@@ -185,20 +186,13 @@ function initSocket(io) {
     registerSceneHandlers(io, socket);
     registerPresenceHandlers(io, socket);
 
-    // Notes streaming (D6/D9) — only when Gemini is configured. The store is built
-    // per-connection so it picks up collections after connectDB resolved; access is
-    // gated through the same canAccessBoard seam the scene handlers use.
-    if (notesGenerator) {
-      const store = createNotesStore({ collection: getCollections().notes });
-      registerNotesHandlers(socket, {
-        generator: notesGenerator,
-        // Regeneration composes the same generator with the shared reconcile
-        // primitive, so it is wired wherever generation is (D7).
-        regenerator: createNotesRegenerator({ generator: notesGenerator }),
-        store,
-        canAccess: canAccessBoard,
-      });
-    }
+    // "Add to notes" from chat. No model call, so it works with or without Gemini.
+    // The store is built per-connection so it picks up collections after connectDB
+    // resolved; access rides the same canAccessBoard seam the scene handlers use.
+    registerNotesHandlers(socket, {
+      store: createNotesStore({ collection: getCollections().notes }),
+      canAccess: canAccessBoard,
+    });
 
     // AI-chat channel (D10) — the "Chat" tab.
     // Gated on the responder being wired (Gemini configured with embeddings); access
@@ -249,21 +243,17 @@ function initSocket(io) {
         // It deliberately does NOT re-run the vision pipeline here: the board text
         // it already has is what chat answers from, and reusing it keeps a notes
         // request to a single model call.
+        // Chat writes notes from the board's stored reading (the browser reads and
+        // the review card corrects first), regenerating over saved notes so the
+        // user's own lines survive a re-tap.
         makeNotes: notesGenerator
-          ? async (boardId, { userId }) => {
-              const store = createNotesStore({ collection: getCollections().notes });
-              const doc = await getCollections().notes.findOne({ boardId });
-              const transcription = doc?.transcription;
-              if (!transcription?.entries?.length) return { lines: [] };
-              const record = await notesGenerator.generate({
-                transcription,
-                noteType: doc?.noteType || "freeform",
-                boardId,
-                userId,
-              });
-              await store.save(record).catch(() => {});
-              return record;
-            }
+          ? createChatNotesMaker({
+              generator: notesGenerator,
+              regenerator: createNotesRegenerator({ generator: notesGenerator }),
+              store: createNotesStore({ collection: getCollections().notes }),
+              loadReading: async (boardId) =>
+                (await getCollections().notes.findOne({ boardId }))?.transcription || null,
+            })
           : undefined,
         // Flashcards come from the saved notes, exactly as the /cards/generate
         // route makes them, so a chip and the study page produce the same deck.

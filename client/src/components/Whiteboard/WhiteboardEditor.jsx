@@ -533,10 +533,23 @@ export default function WhiteboardEditor() {
     const onCleared = ({ boardId }) => {
       if (boardId === whiteboardId) setAiChat([]);
     };
+    // "Add to notes" answers with the saved notes, new line included.
+    const onNotesSaved = ({ boardId, record }) => {
+      if (boardId !== whiteboardId) return;
+      setNotesLines(record?.lines || []);
+      showToast("Added to your notes.");
+    };
+    const onNotesError = ({ boardId }) => {
+      if (boardId === whiteboardId) showToast("Couldn't add that to your notes. Try again.");
+    };
+    socket.on("notesDone", onNotesSaved);
+    socket.on("notesError", onNotesError);
     socket.on("aiChatHistory", onHistory);
     socket.on("aiChatCleared", onCleared);
     if (!isGuest) socket.emit("aiChatHistory", { boardId: whiteboardId });
     return () => {
+      socket.off("notesDone", onNotesSaved);
+      socket.off("notesError", onNotesError);
       socket.off("aiChatHistory", onHistory);
       socket.off("aiChatCleared", onCleared);
       socket.off("aiChatScope", onScope);

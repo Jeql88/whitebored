@@ -359,96 +359,6 @@ function fakeSocket(user = { userId: "u1" }) {
   };
 }
 
-test("socket seam streams a notesLine per verified line, then notesDone with the persisted record", async () => {
-  const stub = createGeminiStub();
-  stub.enqueue(
-    modelResponse([
-      { text: "one point", kind: "key-point", sourceElementIds: ["f0"] },
-      { text: "invented qqq point", kind: "key-point", sourceElementIds: ["f1"] },
-      { text: "two point", kind: "key-point", sourceElementIds: ["f2"] },
-    ])
-  );
-  const generator = makeGenerator(stub);
-  const collection = fakeCollection();
-  const store = createNotesStore({ collection });
-
-  const socket = fakeSocket();
-  registerNotesHandlers(socket, { generator, store });
-
-  await socket.fire("generateNotes", {
-    boardId: "b1",
-    transcription: transcription("one point and two point on the board"),
-    noteType: "lecture",
-  });
-
-  const lineEvents = socket.emitted.filter((e) => e.event === "notesLine");
-  assert.deepEqual(
-    lineEvents.map((e) => e.payload.line.text),
-    ["one point", "two point"],
-    "only verified lines stream; the invented one never emits"
-  );
-
-  const done = socket.emitted.find((e) => e.event === "notesDone");
-  assert.ok(done, "notesDone fires when generation completes");
-  assert.equal(done.payload.record.lines.length, 2);
-
-  // Persisted one-per-board, retrievable after done.
-  const loaded = await store.load("b1");
-  assert.equal(loaded.lines.length, 2);
-});
-
-test("socket seam denies generation for a board the user can't access", async () => {
-  const stub = createGeminiStub();
-  // No response enqueued: generation must never run, so the stub is never called.
-  const generator = makeGenerator(stub);
-
-  const socket = fakeSocket();
-  registerNotesHandlers(socket, {
-    generator,
-    canAccess: async () => false,
-  });
-
-  await socket.fire("generateNotes", {
-    boardId: "b1",
-    transcription: transcription("secret board"),
-  });
-
-  assert.equal(stub.calls.length, 0, "generator never runs without access");
-  const err = socket.emitted.find((e) => e.event === "notesError");
-  assert.ok(err, "an access failure is surfaced, not silent");
-  assert.equal(err.payload.error, "forbidden");
-});
-
-test("socket seam surfaces a generation failure as notesError (fail loud)", async () => {
-  const stub = createGeminiStub();
-  stub.enqueueError(new Error("model exploded"));
-  const generator = makeGenerator(stub);
-
-  const socket = fakeSocket();
-  registerNotesHandlers(socket, { generator });
-
-  await socket.fire("generateNotes", {
-    boardId: "b1",
-    transcription: transcription("anything"),
-  });
-
-  const err = socket.emitted.find((e) => e.event === "notesError");
-  assert.ok(err, "the failure reaches the client");
-  assert.equal(err.payload.error, "generation_failed");
-});
-
-test("socket seam ignores a generateNotes with no boardId", async () => {
-  const stub = createGeminiStub();
-  const generator = makeGenerator(stub);
-  const socket = fakeSocket();
-  registerNotesHandlers(socket, { generator });
-
-  await socket.fire("generateNotes", { transcription: transcription("x") });
-
-  assert.equal(stub.calls.length, 0);
-  assert.equal(socket.emitted.length, 0);
-});
-
 // --- slice #14: moving a chat answer into the notes artifact (D11, D12) -------
 
 test("addChatToNotes appends a board answer as a chat-origin line and persists it", async () => {
@@ -521,71 +431,6 @@ test("addChatToNotes refuses a general-knowledge answer — nothing is persisted
 
   // The server re-checks provenance rather than trusting the client's emit.
   assert.deepEqual(saved, []);
-});
-
-// --- regenerateNotes over the socket (slice #7 wiring) -----------------------
-
-test("regenerateNotes reconciles against the stored notes and persists the result", async () => {
-  const saved = [];
-  // A prior line the user edited by hand — regeneration must not clobber it.
-  const prior = {
-    boardId: "b1",
-    noteType: "lecture",
-    lines: [
-      { text: "one point", kind: "key-point", sourceElementIds: ["f0"], origin: "board", userEdited: true },
-    ],
-  };
-  const store = {
-    load: async () => prior,
-    save: async (r) => { saved.push(r); return r; },
-  };
-
-  let sawPrior = null;
-  const regenerator = {
-    regenerate: async ({ prior: p, onLine }) => {
-      sawPrior = p;
-      const line = { text: "one point", kind: "key-point", sourceElementIds: ["f0"], origin: "board", userEdited: true };
-      onLine?.(line);
-      return { boardId: "b1", noteType: "lecture", lines: [line] };
-    },
-  };
-
-  const socket = fakeSocket();
-  registerNotesHandlers(socket, {
-    generator: { generate: async () => ({ boardId: "b1", lines: [] }) },
-    regenerator,
-    store,
-  });
-
-  await socket.fire("regenerateNotes", {
-    boardId: "b1",
-    transcription: "one point two point",
-    noteType: "lecture",
-    boardElementIds: ["f0"],
-  });
-
-  // The stored lines are handed to the regenerator as `prior` — that is what makes
-  // "protect what's yours" work across a regeneration.
-  assert.deepEqual(sawPrior, prior.lines);
-  assert.equal(saved.length, 1);
-  assert.equal(saved[0].lines[0].userEdited, true);
-
-  // Surviving lines stream, then the persisted record lands.
-  assert.ok(socket.emitted.some((e) => e.event === "notesLine"));
-  assert.ok(socket.emitted.some((e) => e.event === "notesDone"));
-});
-
-test("regenerateNotes without a regenerator wired reports an error rather than hanging", async () => {
-  const socket = fakeSocket();
-  registerNotesHandlers(socket, {
-    generator: { generate: async () => ({ boardId: "b1", lines: [] }) },
-    store: { load: async () => null, save: async (r) => r },
-  });
-
-  await socket.fire("regenerateNotes", { boardId: "b1", transcription: "x" });
-
-  const err = socket.emitted.find((e) => e.event === "notesError");
-  assert.ok(err, "expected notesError when no regenerator is configured");
 });
 
 // --- The grounding gate must not punish ordinary English ----------------------
@@ -675,25 +520,6 @@ test("a line that mixes one real term with invented content is rejected", () => 
     ),
     false
   );
-});
-
-test("a run that grounds nothing reports it instead of succeeding emptily", async () => {
-  // An empty record used to reach notesDone, so the panel stayed blank with no
-  // error — indistinguishable from the button doing nothing at all.
-  const socket = fakeSocket();
-  registerNotesHandlers(socket, {
-    generator: { generate: async () => ({ boardId: "b1", noteType: "freeform", lines: [] }) },
-    store: { load: async () => null, save: async (r) => r },
-  });
-
-  await socket.fire("generateNotes", { boardId: "b1", transcription: "some text" });
-
-  assert.ok(
-    !socket.emitted.some((e) => e.event === "notesDone"),
-    "an empty run must not report success"
-  );
-  const err = socket.emitted.find((e) => e.event === "notesError");
-  assert.equal(err?.payload.error, "nothing_grounded");
 });
 
 test("a line that describes the input is rejected, however well it verifies", () => {

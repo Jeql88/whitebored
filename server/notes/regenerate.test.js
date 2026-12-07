@@ -251,3 +251,19 @@ test("with no prior notes, regenerate behaves like a first generate (fenced by g
 test("constructing a regenerator without a generator fails loud", () => {
   assert.throws(() => createNotesRegenerator({}), /generator/i);
 });
+
+test("a line added from a document survives regeneration — it traces to a page, not to shapes", async () => {
+  const stub = createGeminiStub();
+  stub.enqueue(modelResponse([{ text: "Approval comes first", kind: "key-point", sourceElementIds: ["f0"] }]));
+  const regen = makeRegenerator(stub);
+
+  const fromDoc = { text: "Policy 4.2 requires two approvers", kind: "key-point", origin: "document", docId: "d1", page: 3 };
+  const record = await regen.regenerate({
+    transcription: transcription("Approval comes first"),
+    boardId: "b1",
+    prior: [fromDoc],
+    boardElementIds: ["f0"],
+  });
+
+  assert.ok(record.lines.some((l) => l.text === fromDoc.text), "the user's document-sourced line is kept");
+});
