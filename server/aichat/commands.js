@@ -30,6 +30,12 @@ const COMMANDS = [
 
 const BY_NAME = new Map(COMMANDS.map((c) => [c.name, c]));
 
+// Telling chat what to work from ("just use lecture 3", "only the board"). It is
+// anchored at the START of the message and needs a scoping verb, so a question
+// that merely mentions a document — or "use the formula" — stays a question.
+const SCOPE =
+  /^\s*(please\s+)?(?:(?:just|only)\s+(?:use|work from|from|the board|my board)\b|use\s+(?:just|only)\b|use\s+(?:the|my)\s+(?:board|whiteboard|documents?|docs?)\b|use\s+all\s+(?:the\s+|my\s+)?(?:documents?|docs?|files?)\b|work\s+(?:only\s+)?from\b|stick\s+to\b)/i;
+
 // Prose that means the same as a command. Ordered most-specific first: "flashcards
 // from my notes" is a cards request, so cards must be tested before notes.
 const PROSE = [
@@ -56,7 +62,7 @@ const QUESTION_SHAPE =
   /^\s*(what|why|how|when|where|who|which|is|are|do|does|did|can|could|should|would|tell me)\b|\?\s*$/i;
 
 // Resolve a message to { action, argument }. `action` is one of
-// "notes" | "cards" | "read" | "answer" — never null, because every message is
+// "notes" | "cards" | "read" | "scope" | "answer" — never null, because every message is
 // answerable, and answering is the only action that cannot destroy work.
 function parseCommand(message) {
   const text = String(message || "").trim();
@@ -71,6 +77,8 @@ function parseCommand(message) {
     if (!cmd) return { action: "unknown", argument: text, attempted: slash[1] };
     return { action: cmd.action, argument: slash[2].trim() };
   }
+
+  if (SCOPE.test(text)) return { action: "scope", argument: text };
 
   const asksToMake = MAKE_VERBS.test(text);
   const looksLikeQuestion = QUESTION_SHAPE.test(text);

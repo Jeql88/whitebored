@@ -81,6 +81,7 @@ export default function ChatPanel({
   onPractise,
   job = null,
   onOpenNotes,
+  scopeControl = null,
 }) {
   const chipHandlers = { onNotes, onFlashcards, onPractise };
   const busy = Boolean(job) || pending;
@@ -192,7 +193,10 @@ export default function ChatPanel({
         <div ref={endRef} />
       </div>
 
-      <div className="flex gap-1.5 border-t border-[var(--surface-border)] px-3 pt-3">
+      {/* Transcript → scope → chips → input: what the chips will work from sits
+          directly above them. */}
+      <div className="border-t border-[var(--surface-border)]">{scopeControl}</div>
+      <div className="flex gap-1.5 px-3 pt-2">
         {CHIPS.map(({ id, label, working, Icon, prop }) => {
           const running = job === id;
           return (
@@ -262,4 +266,5 @@ ChatPanel.propTypes = {
   onPractise: PropTypes.func,
   job: PropTypes.oneOf(["notes", "cards", null]),
   onOpenNotes: PropTypes.func,
+  scopeControl: PropTypes.node,
 };

@@ -578,3 +578,80 @@ test("a chip on a board the user cannot reach is refused", async () => {
   assert.equal(made, false);
   assert.equal(socket.emitted.find((e) => e.event === "aiChatError")?.payload.error, "forbidden");
 });
+
+// --- scope (slice 26) ----------------------------------------------------------
+
+const { defaultScope, applyDiff } = require("../scope");
+const lectureDocs = [
+  { docId: "d1", filename: "Lecture 3 - Cells.pdf" },
+  { docId: "d2", filename: "Lecture 4.pdf" },
+];
+
+function scopeSeams(initial = defaultScope()) {
+  const saved = [];
+  let current = initial;
+  return {
+    saved,
+    listDocuments: async () => lectureDocs,
+    loadScope: async () => current,
+    saveScope: async (_boardId, scope) => { current = scope; saved.push(scope); return scope; },
+  };
+}
+
+test("typing a scope saves it, tells the selector, and says what chat now works from", async () => {
+  const seams = scopeSeams();
+  const socket = chatSocket();
+  registerChatHandlers(socket, { responder: stubResponder, ...seams });
+
+  await socket.fire("aiChatMessage", { boardId: "b1", text: "just use lecture 3" });
+
+  assert.deepEqual(seams.saved[0].from, { board: false, docIds: ["d1"] });
+  const pushed = socket.emitted.find((e) => e.event === "aiChatScope");
+  assert.deepEqual(pushed.payload.scope.from, { board: false, docIds: ["d1"] });
+  const reply = socket.emitted.find((e) => e.event === "aiChatReply");
+  assert.match(reply.payload.message.text, /Lecture 3 - Cells\.pdf/);
+});
+
+test("a scope naming a document that does not exist changes nothing and lists the real ones", async () => {
+  const seams = scopeSeams();
+  const socket = chatSocket();
+  registerChatHandlers(socket, { responder: stubResponder, ...seams });
+
+  await socket.fire("aiChatMessage", { boardId: "b1", text: "just use lecture 9" });
+
+  assert.equal(seams.saved.length, 0);
+  const reply = socket.emitted.find((e) => e.event === "aiChatReply");
+  assert.match(reply.payload.message.text, /lecture 9/);
+  assert.match(reply.payload.message.text, /Lecture 4\.pdf/);
+});
+
+test("notes are refused, not silently written from the board, when the board is out of scope", async () => {
+  let made = false;
+  const seams = scopeSeams(applyDiff(defaultScope(), { from: { board: false, docIds: ["d1"] } }));
+  const socket = chatSocket();
+  registerChatHandlers(socket, {
+    responder: stubResponder,
+    ...seams,
+    makeNotes: async () => { made = true; return { lines: [] }; },
+  });
+
+  await socket.fire("aiChatAction", { boardId: "b1", action: "notes" });
+
+  assert.equal(made, false);
+  const reply = socket.emitted.find((e) => e.event === "aiChatReply");
+  assert.match(reply.payload.message.text, /Board/);
+});
+
+test("answers search only the documents in scope", async () => {
+  let asked;
+  const seams = scopeSeams(applyDiff(defaultScope(), { from: { board: true, docIds: ["d2"] } }));
+  const socket = chatSocket();
+  registerChatHandlers(socket, {
+    responder: { answer: async (q) => { asked = q; return { role: "assistant", text: "ok" }; } },
+    ...seams,
+  });
+
+  await socket.fire("aiChatMessage", { boardId: "b1", text: "what is meiosis?" });
+
+  assert.deepEqual(asked.scope, { boardId: "b1", docIds: ["d2"] });
+});

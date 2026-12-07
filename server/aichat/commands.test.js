@@ -67,3 +67,27 @@ test("an empty message is answered rather than guessed at", () => {
   assert.equal(parseCommand("").action, "answer");
   assert.equal(parseCommand("   ").action, "answer");
 });
+
+test("telling chat what to work from is a scope change, not a question", () => {
+  for (const text of [
+    "just use lecture 3",
+    "only use lecture 4 genetics",
+    "only the board",
+    "use my board and lecture 3",
+    "use all the documents",
+    "work from lecture 3",
+    "stick to lecture 3",
+  ]) {
+    assert.equal(parseCommand(text).action, "scope", text);
+  }
+});
+
+test("a question that mentions a document stays a question", () => {
+  for (const text of [
+    "what does lecture 3 say about mitosis?",
+    "use the quadratic formula to solve x^2 - 4 = 0",
+    "explain my board",
+  ]) {
+    assert.equal(parseCommand(text).action, "answer", text);
+  }
+});

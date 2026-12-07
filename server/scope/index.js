@@ -36,7 +36,39 @@ function defaultScope() {
     count: DEFAULT_COUNT,
     difficulty: "mixed",
     format: "flashcards",
+    from: defaultFrom(),
   };
+}
+
+// What chat's jobs and answers work FROM: the board, and which documents. Separate
+// from `source`, which picks a study deck. docIds null means every document — so a
+// board that gains a document includes it without anyone having to tick it.
+function defaultFrom() {
+  return { board: true, docIds: null };
+}
+
+function normalizeFrom(raw) {
+  if (!raw || typeof raw !== "object") return null;
+  const board = raw.board !== false;
+  let docIds = null;
+  if (Array.isArray(raw.docIds)) {
+    docIds = [...new Set(raw.docIds.filter((id) => typeof id === "string" && id))];
+  } else if (raw.docIds !== null && raw.docIds !== undefined) {
+    return null;
+  }
+  // Working from nothing is never what anyone meant.
+  if (!board && Array.isArray(docIds) && docIds.length === 0) return null;
+  return { board, docIds };
+}
+
+function includesBoard(scope) {
+  return (scope?.from || defaultFrom()).board !== false;
+}
+
+// The documents an answer may retrieve from: null = all, [] = none, else the list.
+function retrievalDocIds(scope) {
+  const from = scope?.from || defaultFrom();
+  return Array.isArray(from.docIds) ? from.docIds : null;
 }
 
 // Normalize a proposed range. An unusable range is refused (null) rather than
@@ -74,8 +106,12 @@ function normalizeRange(raw) {
 // broaden what the user is about to study.
 function applyDiff(scope, diff) {
   const base = scope && typeof scope === "object" ? scope : defaultScope();
-  const next = { ...base, range: { ...base.range } };
+  const next = { ...base, range: { ...base.range }, from: normalizeFrom(base.from) || defaultFrom() };
   if (!diff || typeof diff !== "object") return next;
+  if (diff.from !== undefined) {
+    const from = normalizeFrom(diff.from);
+    if (from) next.from = from;
+  }
 
   if (SOURCES.includes(diff.source)) next.source = diff.source;
   if (DIFFICULTIES.includes(diff.difficulty)) next.difficulty = diff.difficulty;
@@ -106,6 +142,9 @@ function diffOf(from, to) {
   }
   if (JSON.stringify(a.range) !== JSON.stringify(b.range)) {
     out.range = { from: a.range, to: b.range };
+  }
+  if (JSON.stringify(a.from || defaultFrom()) !== JSON.stringify(b.from || defaultFrom())) {
+    out.from = { from: a.from || defaultFrom(), to: b.from || defaultFrom() };
   }
 
   return out;
@@ -168,6 +207,8 @@ module.exports = {
   confirmScope,
   decksFor,
   normalizeRange,
+  includesBoard,
+  retrievalDocIds,
   SOURCES,
   DIFFICULTIES,
   FORMATS,

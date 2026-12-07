@@ -12,6 +12,7 @@ const { transcriptionText } = require("../notes/verify");
 const { createNotesRegenerator } = require("../notes/regenerate");
 const { createCardsFromGemini } = require("../cards");
 const { createCardsStore, DEFAULT_DECK } = require("../cards/store");
+const { createScopeStore } = require("../scope/store");
 const { createGeminiFromConfig } = require("../gemini");
 const { registerChatHandlers } = require("../aichat/socketChat");
 const { createChatResponder } = require("../aichat");
@@ -223,6 +224,15 @@ function initSocket(io) {
           const doc = await getCollections().notes.findOne({ boardId });
           return doc?.transcription || { entries: [] };
         },
+        // What chat works from — the same per-board record the selector edits.
+        listDocuments: (boardId) =>
+          createDocumentStore({
+            bucket: new (require("mongodb").GridFSBucket)(db, { bucketName: "documents" }),
+            collection: db.collection("documents"),
+          }).list(boardId),
+        loadScope: (boardId) => createScopeStore({ collection: getCollections().scope }).load(boardId),
+        saveScope: async (boardId, scope) =>
+          (await createScopeStore({ collection: getCollections().scope }).save({ boardId, scope })).scope,
         // Chat can write the notes itself, from whatever the last read produced.
         // It deliberately does NOT re-run the vision pipeline here: the board text
         // it already has is what chat answers from, and reusing it keeps a notes

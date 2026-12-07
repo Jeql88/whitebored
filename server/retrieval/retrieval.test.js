@@ -123,6 +123,7 @@ function fakeChunkCollection() {
     },
     find(query = {}) {
       const matches = docs.filter((d) => {
+        if (query.docId && query.docId.$in && !query.docId.$in.includes(d.docId)) return false;
         if (query.boardId && query.boardId.$in) return query.boardId.$in.includes(d.boardId);
         if (query.boardId) return d.boardId === query.boardId;
         return true;
@@ -155,6 +156,17 @@ test("chunk store: forScope returns only the board's chunks", async () => {
   assert.equal(b1.length, 1);
   assert.equal(b1[0].boardId, "b1");
   assert.deepEqual(await store.forScope({}), [], "no scope → no chunks");
+});
+
+test("chunk store: forScope narrows to the documents in scope, and to none for []", async () => {
+  const store = createChunkStore({ collection: fakeChunkCollection() });
+  await store.putMany([
+    { docId: "d1", boardId: "b1", page: 1, text: "one", embedding: [1] },
+    { docId: "d2", boardId: "b1", page: 1, text: "two", embedding: [1] },
+  ]);
+  assert.deepEqual((await store.forScope({ boardId: "b1", docIds: ["d2"] })).map((c) => c.docId), ["d2"]);
+  assert.deepEqual(await store.forScope({ boardId: "b1", docIds: [] }), [], "board only searches no documents");
+  assert.equal((await store.forScope({ boardId: "b1" })).length, 2, "no docIds means every document");
 });
 
 test("chunk store: forScope with boardIds spans a space's boards (future group-space)", async () => {

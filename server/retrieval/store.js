@@ -24,6 +24,18 @@
 // vector down to a vector index. See ./index.js for the scope shape.
 
 function scopeFilter(scope) {
+  const board = boardFilter(scope);
+  if (!board) return null;
+  // `docIds` is the user's "From" choice: absent = every document, [] = none
+  // (board only), otherwise just those documents.
+  if (Array.isArray(scope.docIds)) {
+    if (scope.docIds.length === 0) return null;
+    return { ...board, docId: { $in: scope.docIds } };
+  }
+  return board;
+}
+
+function boardFilter(scope) {
   // A board-scoped query (V1): only this board's chunks. `boardIds` (a space's
   // boards) is supported so the group-space widening arrives with no caller change.
   if (scope && Array.isArray(scope.boardIds) && scope.boardIds.length > 0) {

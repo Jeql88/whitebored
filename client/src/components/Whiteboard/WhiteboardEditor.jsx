@@ -524,7 +524,13 @@ export default function WhiteboardEditor() {
     socket.on("aiChatReply", onReply);
     socket.on("aiChatError", onError);
     socket.on("aiChatNeedsRead", onNeedsRead);
+    // Scope typed in chat was saved server-side; show it in the "From" selector.
+    const onScope = ({ boardId, scope: next }) => {
+      if (boardId === whiteboardId && next) setScope(next);
+    };
+    socket.on("aiChatScope", onScope);
     return () => {
+      socket.off("aiChatScope", onScope);
       socket.off("aiChatReply", onReply);
       socket.off("aiChatError", onError);
       socket.off("aiChatNeedsRead", onNeedsRead);

@@ -5,6 +5,7 @@ import { Sparkles, FileText, StickyNote, X } from "lucide-react";
 import ChatPanel from "./ChatPanel";
 import DocumentsPanel from "./DocumentsPanel";
 import NotesDocument from "./NotesDocument";
+import ScopeSelector from "./ScopeSelector";
 
 // One sidebar for the whole Sketch-to-Notes surface. Before this, each panel was
 // its own floating sheet fighting for the same corner of the screen; a user with
@@ -61,6 +62,8 @@ export default function StudioSidebar({
   onFlashcards,
   onPractise,
   aiJob = null,
+  scope,
+  onScopeChange,
 }) {
   const isSheet = variant === "sheet";
   const headingRef = useRef(null);
@@ -189,6 +192,11 @@ export default function StudioSidebar({
             job={aiJob}
             // Notes live in the Notes tab; a reply that wrote them links there.
             onOpenNotes={() => onTabChange?.("notes")}
+            scopeControl={
+              scope ? (
+                <ScopeSelector scope={scope} documents={documents || []} onScopeChange={onScopeChange} />
+              ) : null
+            }
           />
           </>
         )}
@@ -260,6 +268,8 @@ StudioSidebar.propTypes = {
   onFlashcards: PropTypes.func,
   onPractise: PropTypes.func,
   aiJob: PropTypes.oneOf(["notes", "cards", null]),
+  scope: PropTypes.object,
+  onScopeChange: PropTypes.func,
 };
 
 export { TABS };

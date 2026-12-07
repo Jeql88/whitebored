@@ -1,6 +1,8 @@
 "use strict";
 
 const { parseCommand } = require("./commands");
+const { applyDiff, includesBoard, retrievalDocIds } = require("../scope");
+const { parseTypedScope } = require("../scope/typed");
 
 // The AI-chat Socket.IO channel (slice #13, D10) — the "Chat" tab's transport. It
 // wires the chat responder to a socket without the responder or its tests ever
@@ -17,6 +19,7 @@ const { parseCommand } = require("./commands");
 //   out: "aiChatReply"     { boardId, message }   the assistant message (see index.js)
 //        "aiChatNeedsRead" { boardId, action }    read the board in the browser,
 //                                                  then resend the action with read: true
+//        "aiChatScope"     { boardId, scope }      scope set by typing; the selector follows
 //        "aiChatStatus"    { boardId, status, message }
 //        "aiChatError"     { boardId, error }     denied access or an unexpected fault
 //
@@ -35,6 +38,11 @@ function registerChatHandlers(socket, {
   makeNotes,   // (boardId, opts) -> notes record
   makeCards,   // (boardId, opts) -> cards collection
   forceRead,   // (boardId, { readFailed }) -> the artifact the client just read and stored
+  // What jobs and answers work FROM (slice 26). Optional: without them chat works
+  // from the board and every document, as it did before scope existed.
+  listDocuments, // (boardId) -> [{ docId, filename }]
+  loadScope,     // (boardId) -> scope
+  saveScope,     // (boardId, scope) -> scope
 } = {}) {
   if (!responder || typeof responder.answer !== "function") {
     throw new Error("registerChatHandlers: a chat responder is required");
@@ -61,8 +69,26 @@ function registerChatHandlers(socket, {
   // has to happen in the browser (ink is rasterized there), so when the board has
   // changed the server cannot read it itself: it asks the client to, and the
   // client sends the same job back with read: true.
+  const scopeOf = async (boardId) =>
+    typeof loadScope === "function" ? loadScope(boardId).catch(() => null) : null;
+
   const runJob = async (boardId, action, { elements, model, read } = {}) => {
     const userId = socket.user?.userId;
+
+    // Notes and flashcards are written from the board. With the board taken out of
+    // scope, writing them anyway would ignore the user's choice; say so instead.
+    if ((action === "notes" && typeof makeNotes === "function")
+        || (action === "cards" && typeof makeCards === "function")) {
+      const scope = await scopeOf(boardId);
+      if (scope && !includesBoard(scope)) {
+        reply(boardId, {
+          role: "assistant",
+          text: `${action === "notes" ? "Notes" : "Flashcards"} are made from your board, so tick Board in “From” first. Making them from documents alone isn't supported yet.`,
+          source: FROM_BOARD,
+        });
+        return;
+      }
+    }
 
     if (action === "notes" && typeof makeNotes === "function") {
       const stale =
@@ -172,6 +198,38 @@ function registerChatHandlers(socket, {
         return;
       }
 
+      // Telling chat what to work from. Resolved by name, saved, and pushed to the
+      // selector so the two ways of setting scope always agree.
+      if (action === "scope" && typeof saveScope === "function" && typeof listDocuments === "function") {
+        const docs = (await listDocuments(boardId).catch(() => [])) || [];
+        const parsed = parseTypedScope(question, docs);
+        if (parsed?.from) {
+          const next = applyDiff(await scopeOf(boardId), { from: parsed.from });
+          await saveScope(boardId, next);
+          socket.emit("aiChatScope", { boardId, scope: next });
+          const names = parsed.from.docIds === null
+            ? docs.map((d) => d.filename)
+            : docs.filter((d) => parsed.from.docIds.includes(d.docId)).map((d) => d.filename);
+          const parts = [...(next.from.board ? ["your board"] : []), ...names];
+          reply(boardId, {
+            role: "assistant",
+            text: `Now working from ${parts.length ? parts.join(" and ") : "your board"}.`,
+            source: { bucket: "general", label: "scope", addableToNotes: false },
+          });
+          return;
+        }
+        if (parsed?.unknown) {
+          reply(boardId, {
+            role: "assistant",
+            text: docs.length
+              ? `I couldn't find a document called “${parsed.unknown}”. Your documents are: ${docs.map((d) => d.filename).join(", ")}.`
+              : `I couldn't find a document called “${parsed.unknown}” — this board has no documents yet.`,
+            source: { bucket: "general", label: "scope", addableToNotes: false },
+          });
+          return;
+        }
+      }
+
       // Acting on the board is a different job from answering about it. Without a
       // maker wired, fall through and answer — the one thing chat can always do.
       if ((action === "notes" || action === "cards")
@@ -198,10 +256,12 @@ function registerChatHandlers(socket, {
         typeof boardText === "function"
           ? await boardText(boardId).catch(() => "")
           : "";
+      // Answers search only the documents in scope (null = every document).
+      const docIds = retrievalDocIds(await scopeOf(boardId));
       const message = await responder.answer({
         question,
         boardText: board || "",
-        scope: { boardId },
+        scope: docIds === null ? { boardId } : { boardId, docIds },
         userId: socket.user?.userId,
         // The model the user picked, if any — chat honours the same choice the
         // rest of the app does rather than always taking the server default.

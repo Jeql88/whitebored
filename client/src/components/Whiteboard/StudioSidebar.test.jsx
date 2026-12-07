@@ -275,3 +275,60 @@ describe("StudioSidebar — chat chips", () => {
     expect(screen.queryByRole("button", { name: /open in notes/i })).not.toBeInTheDocument();
   });
 });
+
+// "From:" decides what the chips and answers work from: the board and/or chosen
+// documents. It edits the same per-board scope record typed scoping does.
+describe("StudioSidebar — scope selector", () => {
+  const docs = [
+    { docId: "d1", filename: "Lecture 3.pdf", kind: "pdf" },
+    { docId: "d2", filename: "Lecture 4.pdf", kind: "pdf" },
+  ];
+  const withFrom = (from) => ({ ...scope, from });
+
+  it("summarises the scope as Board, Board + N docs, or N docs", () => {
+    const { rerender } = render(
+      <StudioSidebar activeTab="chat" documents={docs} scope={withFrom({ board: true, docIds: null })} />
+    );
+    expect(screen.getByRole("button", { name: /from: board \+ 2 docs/i })).toBeInTheDocument();
+
+    rerender(<StudioSidebar activeTab="chat" documents={docs} scope={withFrom({ board: true, docIds: [] })} />);
+    expect(screen.getByRole("button", { name: /^from: board$/i })).toBeInTheDocument();
+
+    rerender(<StudioSidebar activeTab="chat" documents={docs} scope={withFrom({ board: false, docIds: ["d1", "d2"] })} />);
+    expect(screen.getByRole("button", { name: /^from: 2 docs$/i })).toBeInTheDocument();
+
+    rerender(<StudioSidebar activeTab="chat" documents={docs} scope={withFrom({ board: true, docIds: ["d2"] })} />);
+    expect(screen.getByRole("button", { name: /from: board \+ 1 doc$/i })).toBeInTheDocument();
+  });
+
+  it("lists the board and each document, and reports a change as a new scope", async () => {
+    const onScopeChange = vi.fn();
+    renderSidebar({ documents: docs, scope: withFrom({ board: true, docIds: null }), onScopeChange });
+
+    await userEvent.click(screen.getByRole("button", { name: /^from:/i }));
+    expect(screen.getByRole("checkbox", { name: "Board" })).toBeChecked();
+    expect(screen.getByRole("checkbox", { name: "Lecture 3.pdf" })).toBeChecked();
+
+    await userEvent.click(screen.getByRole("checkbox", { name: "Lecture 3.pdf" }));
+    expect(onScopeChange).toHaveBeenLastCalledWith(withFrom({ board: true, docIds: ["d2"] }));
+
+    await userEvent.click(screen.getByRole("checkbox", { name: "Board" }));
+    expect(onScopeChange).toHaveBeenLastCalledWith(withFrom({ board: false, docIds: null }));
+  });
+
+  it("will not let the last source be unticked", async () => {
+    renderSidebar({ documents: [], scope: withFrom({ board: true, docIds: null }), onScopeChange: vi.fn() });
+
+    await userEvent.click(screen.getByRole("button", { name: /^from:/i }));
+    expect(screen.getByRole("checkbox", { name: "Board" })).toBeDisabled();
+  });
+
+  it("follows a scope set by typing in chat", () => {
+    const { rerender } = render(
+      <StudioSidebar activeTab="chat" documents={docs} scope={withFrom({ board: true, docIds: null })} />
+    );
+    // The server pushes the typed scope; the editor passes it straight down.
+    rerender(<StudioSidebar activeTab="chat" documents={docs} scope={withFrom({ board: false, docIds: ["d1"] })} />);
+    expect(screen.getByRole("button", { name: /^from: 1 doc$/i })).toBeInTheDocument();
+  });
+});
