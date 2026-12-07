@@ -11,7 +11,12 @@ const BUILD_ID =
   new Date().toISOString().slice(0, 16);
 
 export default defineConfig({
-  define: { __BUILD_ID__: JSON.stringify(BUILD_ID) },
+  define: {
+    __BUILD_ID__: JSON.stringify(BUILD_ID),
+    // Excalidraw checks process.env.IS_PREACT at runtime; Vite strips process.env
+    // so we must define it or the editor throws "process is not defined".
+    "process.env.IS_PREACT": JSON.stringify("false"),
+  },
   plugins: [react(), tailwindcss()],
   // Keep a single React instance. The workspace has React 19 both at the root and
   // in this client; deduping guards component tests (and dev) against loading two
@@ -28,10 +33,6 @@ export default defineConfig({
     commonjsOptions: {
       include: [/server[\/](recognition|aichat)/, /node_modules/],
     },
-  },
-  // Vite refuses to serve files above the project root in dev unless allowed.
-  server: {
-    fs: { allow: [".."] },
   },
   // Component/behaviour tests run in jsdom via Vitest (see client tests, e.g.
   // src/components/**/*.test.jsx). globals:true so tests read like the server
@@ -55,12 +56,10 @@ export default defineConfig({
       },
     },
   },
-  // Excalidraw checks process.env.IS_PREACT at runtime; Vite strips process.env
-  // so we must define it or the editor throws "process is not defined".
-  define: {
-    "process.env.IS_PREACT": JSON.stringify("false"),
-  },
   server: {
+    // Vite refuses to serve files above the project root in dev unless allowed —
+    // the shared server/ modules (crop grouping, chat commands) live there.
+    fs: { allow: [".."] },
     host: true,
     port: 5173,
     strictPort: true,
