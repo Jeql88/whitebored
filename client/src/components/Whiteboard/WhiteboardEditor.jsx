@@ -592,6 +592,33 @@ export default function WhiteboardEditor() {
     },
     [emitAiJob]
   );
+  // The review card's answer. The card is marked answered in the transcript so it
+  // locks; a confirm resumes the notes job on the server.
+  const answerReview = useCallback(
+    (messageIndex, decision, corrections = []) => {
+      const s = socketRef.current;
+      if (!s) return;
+      setAiChat((prev) =>
+        prev.map((m, i) =>
+          i === messageIndex && m.artifact?.kind === "review"
+            ? { ...m, artifact: { ...m.artifact, status: decision === "confirm" ? "confirmed" : "cancelled" } }
+            : m
+        )
+      );
+      setAiPending(true);
+      if (decision === "confirm") setAiJob("notes");
+      s.emit("aiChatReview", {
+        boardId: whiteboardId,
+        decision,
+        corrections,
+        model: aiModel || undefined,
+        elements: boardElements(),
+      });
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [whiteboardId, aiModel]
+  );
+
   const continueAfterReadRef = useRef(continueAfterRead);
   continueAfterReadRef.current = continueAfterRead;
 
@@ -1463,6 +1490,8 @@ export default function WhiteboardEditor() {
             onNotes={() => startAiJob("notes", "Write notes")}
             onFlashcards={() => startAiJob("cards", "Make flashcards")}
             onPractise={() => navigate(`/whiteboard/${whiteboardId}/study`)}
+            onReviewConfirm={(i, corrections) => answerReview(i, "confirm", corrections)}
+            onReviewCancel={(i) => answerReview(i, "cancel")}
             onAddToNotes={addAiAnswerToNotes}
             documents={documents}
             activeDoc={activeDoc}

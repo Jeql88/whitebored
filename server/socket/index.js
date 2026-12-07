@@ -233,6 +233,16 @@ function initSocket(io) {
         loadScope: (boardId) => createScopeStore({ collection: getCollections().scope }).load(boardId),
         saveScope: async (boardId, scope) =>
           (await createScopeStore({ collection: getCollections().scope }).save({ boardId, scope })).scope,
+        // The stored reading, for the review card. It lives on the notes record,
+        // where the transcription route writes it and makeNotes reads it.
+        loadReading: async (boardId) =>
+          (await getCollections().notes.findOne({ boardId }))?.transcription || null,
+        saveReading: (boardId, transcription) =>
+          getCollections().notes.updateOne(
+            { boardId },
+            { $set: { boardId, transcription, updatedAt: new Date() } },
+            { upsert: true }
+          ),
         // Chat can write the notes itself, from whatever the last read produced.
         // It deliberately does NOT re-run the vision pipeline here: the board text
         // it already has is what chat answers from, and reusing it keeps a notes

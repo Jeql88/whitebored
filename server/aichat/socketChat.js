@@ -3,6 +3,7 @@
 const { parseCommand } = require("./commands");
 const { applyDiff, includesBoard, retrievalDocIds } = require("../scope");
 const { parseTypedScope } = require("../scope/typed");
+const { needsReview, unclearEntries, countUnclear, applyCorrections } = require("../transcription/review");
 
 // The AI-chat Socket.IO channel (slice #13, D10) — the "Chat" tab's transport. It
 // wires the chat responder to a socket without the responder or its tests ever
@@ -16,6 +17,8 @@ const { parseTypedScope } = require("../scope/typed");
 //   in:  "aiChatMessage"   { boardId, text, elements?, model? }   typed text
 //        "aiChatAction"    { boardId, action: "notes"|"cards", elements?, model?, read? }
 //                                                  a chip — no text parsing
+//        "aiChatReview"    { boardId, decision: "confirm"|"cancel", corrections? }
+//                                                  the answer to a review card
 //   out: "aiChatReply"     { boardId, message }   the assistant message (see index.js)
 //        "aiChatNeedsRead" { boardId, action }    read the board in the browser,
 //                                                  then resend the action with read: true
@@ -43,6 +46,10 @@ function registerChatHandlers(socket, {
   listDocuments, // (boardId) -> [{ docId, filename }]
   loadScope,     // (boardId) -> scope
   saveScope,     // (boardId, scope) -> scope
+  // The stored reading of the board (slice 27): words the reader was unsure of are
+  // shown for review before notes are written from them.
+  loadReading,   // (boardId) -> transcription artifact | null
+  saveReading,   // (boardId, artifact) -> void
 } = {}) {
   if (!responder || typeof responder.answer !== "function") {
     throw new Error("registerChatHandlers: a chat responder is required");
@@ -99,6 +106,19 @@ function registerChatHandlers(socket, {
         socket.emit("aiChatNeedsRead", { boardId, action });
         return;
       }
+      // Notes are never written from words the user had no chance to correct. The
+      // reading is asked about once; confirming marks it reviewed.
+      const reading = typeof loadReading === "function" ? await loadReading(boardId) : null;
+      if (needsReview(reading)) {
+        const n = countUnclear(reading);
+        reply(boardId, {
+          role: "assistant",
+          text: `I couldn't make out ${n} ${n === 1 ? "word" : "words"} on your board. Correct ${n === 1 ? "it" : "them"} or leave ${n === 1 ? "it" : "them"} as ${n === 1 ? "it is" : "they are"}, then confirm and I'll write your notes.`,
+          source: FROM_BOARD,
+          artifact: { kind: "review", entries: unclearEntries(reading) },
+        });
+        return;
+      }
       socket.emit("aiChatStatus", { boardId, status: "working", message: "Writing your notes…" });
       const record = await makeNotes(boardId, { elements, model, userId });
       const count = record?.lines?.length || 0;
@@ -151,6 +171,38 @@ function registerChatHandlers(socket, {
     } catch (err) {
       console.error(`[aichat] ${action} failed:`, err.message);
       socket.emit("aiChatError", { boardId, error: "job_failed" });
+    }
+  });
+
+  // The review card's answer. Confirm applies the corrections to the STORED reading
+  // (never a whole artifact from the browser, which could be stale) and writes
+  // notes; cancel ends the job with nothing written.
+  socket.on("aiChatReview", async (payload = {}) => {
+    const { boardId, decision, corrections, elements, model } = payload;
+    if (!boardId || typeof boardId !== "string") return;
+    if (!(await allowedOn(boardId))) return;
+
+    if (decision !== "confirm") {
+      reply(boardId, {
+        role: "assistant",
+        text: "Okay — nothing was written. Fix the words on your board and tap Notes again when you're ready.",
+        source: FROM_BOARD,
+      });
+      return;
+    }
+
+    try {
+      const reading = typeof loadReading === "function" ? await loadReading(boardId) : null;
+      if (!reading || typeof saveReading !== "function") {
+        socket.emit("aiChatError", { boardId, error: "no_reading" });
+        return;
+      }
+      const corrected = applyCorrections(reading, Array.isArray(corrections) ? corrections : []);
+      await saveReading(boardId, corrected);
+      await runJob(boardId, "notes", { elements, model, read: true });
+    } catch (err) {
+      console.error("[aichat] review failed:", err.message);
+      socket.emit("aiChatError", { boardId, error: "review_failed" });
     }
   });
 

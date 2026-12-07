@@ -332,3 +332,27 @@ describe("StudioSidebar — scope selector", () => {
     expect(screen.getByRole("button", { name: /^from: 1 doc$/i })).toBeInTheDocument();
   });
 });
+
+describe("StudioSidebar — review card in chat", () => {
+  const review = {
+    role: "assistant",
+    text: "I couldn't make out 1 word on your board.",
+    artifact: { kind: "review", entries: [{ cropId: "c1", segments: [{ text: "[unclear]", uncertain: true }] }] },
+  };
+
+  it("renders the card inside the chat and sends the confirm and cancel answers", async () => {
+    const onReviewConfirm = vi.fn();
+    const onReviewCancel = vi.fn();
+    renderSidebar({ activeTab: "chat", messages: [review], onReviewConfirm, onReviewCancel });
+
+    const card = screen.getByRole("region", { name: /transcription review/i });
+    expect(screen.getByRole("complementary", { name: /ai chat/i })).toContainElement(card);
+
+    await userEvent.type(screen.getByRole("textbox", { name: /unclear word 1/i }), "telophase");
+    await userEvent.click(screen.getByRole("button", { name: /confirm/i }));
+    expect(onReviewConfirm).toHaveBeenCalledWith(0, [{ cropId: "c1", index: 0, text: "telophase" }]);
+
+    await userEvent.click(screen.getByRole("button", { name: /cancel/i }));
+    expect(onReviewCancel).toHaveBeenCalledWith(0);
+  });
+});

@@ -64,6 +64,8 @@ export default function StudioSidebar({
   aiJob = null,
   scope,
   onScopeChange,
+  onReviewConfirm,
+  onReviewCancel,
 }) {
   const isSheet = variant === "sheet";
   const headingRef = useRef(null);
@@ -192,6 +194,8 @@ export default function StudioSidebar({
             job={aiJob}
             // Notes live in the Notes tab; a reply that wrote them links there.
             onOpenNotes={() => onTabChange?.("notes")}
+            onReviewConfirm={onReviewConfirm}
+            onReviewCancel={onReviewCancel}
             scopeControl={
               scope ? (
                 <ScopeSelector scope={scope} documents={documents || []} onScopeChange={onScopeChange} />
@@ -270,6 +274,8 @@ StudioSidebar.propTypes = {
   aiJob: PropTypes.oneOf(["notes", "cards", null]),
   scope: PropTypes.object,
   onScopeChange: PropTypes.func,
+  onReviewConfirm: PropTypes.func,
+  onReviewCancel: PropTypes.func,
 };
 
 export { TABS };

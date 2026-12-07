@@ -655,3 +655,117 @@ test("answers search only the documents in scope", async () => {
 
   assert.deepEqual(asked.scope, { boardId: "b1", docIds: ["d2"] });
 });
+
+// --- the review card (slice 27) -------------------------------------------------
+
+function readingSeams(reading) {
+  const saved = [];
+  let current = reading;
+  return {
+    saved,
+    loadReading: async () => current,
+    saveReading: async (_boardId, next) => { current = next; saved.push(next); },
+  };
+}
+
+const unsureReading = () => ({
+  phase: "transcription",
+  hasUnclear: true,
+  entries: [
+    { cropId: "c1", segments: [{ text: "Mitosis has", uncertain: false }, { text: "[unclear]", uncertain: true }] },
+    { cropId: "c2", segments: [{ text: "Meiosis", uncertain: false }] },
+  ],
+});
+
+test("a notes job on a reading with unsure words asks for review and writes nothing yet", async () => {
+  let made = false;
+  const seams = readingSeams(unsureReading());
+  const socket = chatSocket();
+  registerChatHandlers(socket, {
+    responder: stubResponder,
+    ...seams,
+    makeNotes: async () => { made = true; return { lines: [] }; },
+  });
+
+  await socket.fire("aiChatAction", { boardId: "b1", action: "notes" });
+
+  assert.equal(made, false, "notes must not be built from words the user has not seen");
+  const reply = socket.emitted.find((e) => e.event === "aiChatReply");
+  assert.equal(reply.payload.message.artifact.kind, "review");
+  assert.deepEqual(reply.payload.message.artifact.entries.map((e) => e.cropId), ["c1"]);
+  assert.match(reply.payload.message.text, /1 word/);
+});
+
+test("confirming the review applies the corrections, then writes notes from them", async () => {
+  let notesFrom;
+  const seams = readingSeams(unsureReading());
+  const socket = chatSocket();
+  registerChatHandlers(socket, {
+    responder: stubResponder,
+    ...seams,
+    makeNotes: async () => { notesFrom = await seams.loadReading(); return { lines: [{ text: "a" }] }; },
+  });
+
+  await socket.fire("aiChatReview", {
+    boardId: "b1",
+    decision: "confirm",
+    corrections: [{ cropId: "c1", index: 1, text: "four phases" }],
+  });
+
+  assert.equal(seams.saved.length, 1);
+  assert.equal(seams.saved[0].reviewed, true);
+  assert.equal(notesFrom.entries[0].segments[1].text, "four phases");
+  const reply = socket.emitted.find((e) => e.event === "aiChatReply");
+  assert.equal(reply.payload.message.artifact.kind, "notes");
+});
+
+test("cancelling the review writes nothing", async () => {
+  let made = false;
+  const seams = readingSeams(unsureReading());
+  const socket = chatSocket();
+  registerChatHandlers(socket, {
+    responder: stubResponder,
+    ...seams,
+    makeNotes: async () => { made = true; return { lines: [] }; },
+  });
+
+  await socket.fire("aiChatReview", { boardId: "b1", decision: "cancel" });
+
+  assert.equal(made, false);
+  assert.equal(seams.saved.length, 0);
+  const reply = socket.emitted.find((e) => e.event === "aiChatReply");
+  assert.match(reply.payload.message.text, /nothing/i);
+});
+
+test("a clean reading goes straight to notes with no review", async () => {
+  let made = false;
+  const clean = { ...unsureReading(), entries: [unsureReading().entries[1]] };
+  const socket = chatSocket();
+  registerChatHandlers(socket, {
+    responder: stubResponder,
+    ...readingSeams(clean),
+    makeNotes: async () => { made = true; return { lines: [{ text: "a" }] }; },
+  });
+
+  await socket.fire("aiChatAction", { boardId: "b1", action: "notes" });
+
+  assert.equal(made, true);
+  assert.ok(!socket.emitted.some((e) => e.event === "aiChatReply" && e.payload.message.artifact?.kind === "review"));
+});
+
+test("a correction that does not match the reading is refused and writes nothing", async () => {
+  let made = false;
+  const seams = readingSeams(unsureReading());
+  const socket = chatSocket();
+  registerChatHandlers(socket, {
+    responder: stubResponder,
+    ...seams,
+    makeNotes: async () => { made = true; return { lines: [] }; },
+  });
+
+  await socket.fire("aiChatReview", { boardId: "b1", decision: "confirm", corrections: [{ cropId: "zz", index: 0, text: "x" }] });
+
+  assert.equal(made, false);
+  assert.equal(seams.saved.length, 0);
+  assert.ok(socket.emitted.some((e) => e.event === "aiChatError"));
+});

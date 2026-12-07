@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import PropTypes from "prop-types";
+import TranscriptionReview from "./TranscriptionReview";
 import { Send, Plus, NotebookPen, Layers, GraduationCap, ArrowRight } from "lucide-react";
 
 // The AI "Chat" tab (slice #13, D10/D11) — a NEW panel, distinct from the human
@@ -82,6 +83,8 @@ export default function ChatPanel({
   job = null,
   onOpenNotes,
   scopeControl = null,
+  onReviewConfirm,
+  onReviewCancel,
 }) {
   const chipHandlers = { onNotes, onFlashcards, onPractise };
   const busy = Boolean(job) || pending;
@@ -157,6 +160,14 @@ export default function ChatPanel({
                 <span className="whitespace-pre-wrap">{msg.text}</span>
                 {/* Notes have one home, the Notes tab: a reply that wrote them is a
                     summary and a way there, never a second copy of the document. */}
+                {!isUser && msg.artifact?.kind === "review" && (
+                  <TranscriptionReview
+                    entries={msg.artifact.entries}
+                    status={msg.artifact.status}
+                    onConfirm={(corrections) => onReviewConfirm?.(i, corrections)}
+                    onCancel={() => onReviewCancel?.(i)}
+                  />
+                )}
                 {!isUser && msg.artifact?.kind === "notes" && msg.artifact.lines?.length > 0 && (
                   <button
                     type="button"
@@ -267,4 +278,6 @@ ChatPanel.propTypes = {
   job: PropTypes.oneOf(["notes", "cards", null]),
   onOpenNotes: PropTypes.func,
   scopeControl: PropTypes.node,
+  onReviewConfirm: PropTypes.func, // (messageIndex, corrections)
+  onReviewCancel: PropTypes.func,  // (messageIndex)
 };
