@@ -8,6 +8,7 @@
 //   PATCH /:id/factcheck/:flagId   { status }             accept / dismiss
 //   POST /:id/coverage             → { report }           run the coverage pass
 //   GET  /:id/coverage             → { report }           last stored report
+//   GET  /:id/notes               → { boardId, lines }   the saved notes (read-only)
 //   GET  /:id/scope                → scope
 //   PUT  /:id/scope                { scope }              persist scope
 //
@@ -82,6 +83,14 @@ module.exports = function studyRoutes() {
   const scopeStore = () => createScopeStore({ collection: getCollections().scope });
 
   // --- Fact-check -----------------------------------------------------------
+
+  // The Notes tab is a viewer: it only ever reads what chat saved. Every
+  // collaborator with access to the board reads the same record.
+  router.get("/:id/notes", authMiddleware, async (req, res) => {
+    if (!(await ensureAccess(req, res))) return;
+    const record = await createNotesStore({ collection: getCollections().notes }).load(req.params.id);
+    res.json({ boardId: req.params.id, lines: record?.lines || [] });
+  });
 
   router.get("/:id/factcheck", authMiddleware, async (req, res) => {
     if (!(await ensureAccess(req, res))) return;

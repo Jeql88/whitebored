@@ -157,6 +157,11 @@ export function boardDocumentRawUrl(id, docId) {
 
 // --- Study tools: fact-check, coverage, scope (D15/D16/D19) -----------------
 
+// The saved notes, for the read-only Notes tab.
+export function getNotes(id) {
+  return apiFetch(`${WB}/${id}/notes`);
+}
+
 export function getFactCheck(id) {
   return apiFetch(`${WB}/${id}/factcheck`);
 }

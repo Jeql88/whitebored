@@ -25,6 +25,7 @@ import {
   boardDocumentRawUrl,
   generateBoardCards,
   getFactCheck,
+  getNotes,
   runFactCheck,
   setFactCheckFlagStatus,
   getCoverage,
@@ -103,7 +104,7 @@ export default function WhiteboardEditor() {
   const [uploadingDoc, setUploadingDoc] = useState(false);
 
   // Which tool the single sidebar is showing, and the state each one reads.
-  const [studioTab, setStudioTab] = useState("notes");
+  const [studioTab, setStudioTab] = useState("chat");
   const [aiModels, setAiModels] = useState([]);
   const [aiModel, setAiModel] = useState(() => {
     try {
@@ -496,6 +497,10 @@ export default function WhiteboardEditor() {
       if (boardId !== whiteboardId || !message) return;
       setAiPending(false);
       setAiChat((prev) => [...prev, message]);
+      // Notes written from chat replace what the Notes tab shows, no reload needed.
+      if (message.artifact?.kind === "notes" && message.artifact.lines?.length) {
+        setNotesLines(message.artifact.lines);
+      }
     };
     const onError = ({ boardId }) => {
       if (boardId && boardId !== whiteboardId) return;
@@ -1141,6 +1146,9 @@ export default function WhiteboardEditor() {
   // prior results immediately instead of looking empty until a re-run.
   useEffect(() => {
     if (openPanel !== "studio" || isGuest) return;
+    getNotes(whiteboardId)
+      .then((r) => setNotesLines(r?.lines || []))
+      .catch(() => {});
     getFactCheck(whiteboardId)
       .then((r) => setFactCheckFlags(r?.flags || []))
       .catch(() => {});

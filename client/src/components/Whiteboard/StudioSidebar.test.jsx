@@ -35,10 +35,13 @@ describe("StudioSidebar", () => {
     renderSidebar();
 
     expect(screen.getByRole("complementary", { name: /study tools/i })).toBeInTheDocument();
-    // Two destinations. Notes are a result that appears in the chat that asked
-    // for them, so they no longer need a tab of their own.
     const tabs = screen.getAllByRole("tab");
-    expect(tabs.map((t) => t.textContent)).toEqual(["Chat", "Documents"]);
+    expect(tabs.map((t) => t.textContent)).toEqual(["Chat", "Notes", "Documents"]);
+  });
+
+  it("opens on Chat when no tab is specified", () => {
+    render(<StudioSidebar messages={[]} documents={[]} flags={[]} />);
+    expect(screen.getByRole("tab", { name: /chat/i })).toHaveAttribute("aria-selected", "true");
   });
 
   it("shows only the active tab's panel, so the tools never fight for the same space", () => {
@@ -144,5 +147,64 @@ describe("StudioSidebar — model picker", () => {
   it("locks the picker while a reply is pending, so the model cannot change mid-flight", () => {
     renderSidebar({ activeTab: "chat", aiModels: models, chatPending: true });
     expect(screen.getByRole("combobox", { name: /ai model for chat/i })).toBeDisabled();
+  });
+});
+
+// Notes are a READ-ONLY viewer: they are written from chat, and this tab only
+// shows what is saved.
+describe("StudioSidebar — notes viewer", () => {
+  const notesLines = [
+    { text: "Cell biology", kind: "heading", sourceElementIds: [] },
+    { text: "Mitochondria make ATP", kind: "key-point", sourceElementIds: ["e1"] },
+  ];
+
+  it("renders the saved lines as a document", () => {
+    renderSidebar({ activeTab: "notes", notesLines });
+    expect(screen.getByText("Cell biology")).toBeInTheDocument();
+    expect(screen.getByText("Mitochondria make ATP")).toBeInTheDocument();
+  });
+
+  it("shows a line's source on the board when it is clicked", async () => {
+    const onHighlight = vi.fn();
+    renderSidebar({ activeTab: "notes", notesLines, onHighlight });
+
+    await userEvent.click(screen.getByRole("button", { name: /mitochondria make atp/i }));
+
+    expect(onHighlight).toHaveBeenCalledWith(["e1"], notesLines[1]);
+  });
+
+  it("renders a flag on its line and lets it be accepted or dismissed", async () => {
+    const flag = { id: "f1", boardClaim: "Mitochondria make ATP", sourceClaim: "They make ADP", status: "open" };
+    const onAcceptFlag = vi.fn();
+    const onDismissFlag = vi.fn();
+    renderSidebar({ activeTab: "notes", notesLines, flags: [flag], onAcceptFlag, onDismissFlag });
+
+    expect(screen.getByText(/They make ADP/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: /accept/i }));
+    await userEvent.click(screen.getByRole("button", { name: /dismiss/i }));
+
+    expect(onAcceptFlag).toHaveBeenCalledWith(flag);
+    expect(onDismissFlag).toHaveBeenCalledWith(flag);
+  });
+
+  it("renders coverage gaps", () => {
+    renderSidebar({
+      activeTab: "notes",
+      notesLines,
+      coverageGaps: [{ id: "t1", label: "Meiosis", pageStart: 12, docId: "d1" }],
+    });
+    expect(screen.getByText("Meiosis")).toBeInTheDocument();
+  });
+
+  it("has no generate button and points an empty tab at the Notes chip in Chat", () => {
+    renderSidebar({ activeTab: "notes", notesLines: [], scope });
+
+    expect(screen.getByText(/notes chip in chat/i)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /generate|regenerate/i })).not.toBeInTheDocument();
+  });
+
+  it("does not show the scope bar, which moves into chat", () => {
+    renderSidebar({ activeTab: "notes", notesLines, scope });
+    expect(screen.queryByRole("region", { name: /scope/i })).not.toBeInTheDocument();
   });
 });

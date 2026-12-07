@@ -1,10 +1,10 @@
 import React, { useEffect, useRef } from "react";
 import PropTypes from "prop-types";
-import { Sparkles, FileText, X } from "lucide-react";
+import { Sparkles, FileText, StickyNote, X } from "lucide-react";
 
 import ChatPanel from "./ChatPanel";
 import DocumentsPanel from "./DocumentsPanel";
-import ScopeBar from "./ScopeBar";
+import NotesDocument from "./NotesDocument";
 
 // One sidebar for the whole Sketch-to-Notes surface. Before this, each panel was
 // its own floating sheet fighting for the same corner of the screen; a user with
@@ -19,21 +19,18 @@ import ScopeBar from "./ScopeBar";
 // Layout (D22): a docked right COLUMN on wide screens (the editor reflows the
 // canvas around it) and a full-height slide-over SHEET on narrow ones.
 
-// Three destinations, not five. Fact-check and coverage were their own tabs, but
-// neither is a place you go — a contradiction is a property of a specific note
-// line, and a gap is something missing from the notes as a whole. Both now render
-// inside the notes document itself, where the thing they describe actually is.
-// Two destinations. Notes had its own tab, which meant two ways to do the same
-// thing: chat could already write notes, and the tab duplicated it with a second
-// button and a second mental model. Notes are now a RESULT that appears in the
-// conversation that asked for them, so there is one place to ask for anything.
+// Chat is where everything is asked for, including notes. The Notes tab is only a
+// viewer over what chat saved — it has no generate button, so there is still one
+// way to ask. Fact-check flags and coverage gaps render inside the notes document,
+// beside the thing they describe, rather than as tabs of their own.
 const TABS = [
   { id: "chat", label: "Chat", Icon: Sparkles },
+  { id: "notes", label: "Notes", Icon: StickyNote },
   { id: "documents", label: "Documents", Icon: FileText },
 ];
 
 export default function StudioSidebar({
-  activeTab = "notes",
+  activeTab = "chat",
   onTabChange,
   onClose,
   variant = "docked",
@@ -59,12 +56,7 @@ export default function StudioSidebar({
   onAcceptFlag,
   onDismissFlag,
   onCitationClick,
-  scope,
-  scopeDiff,
-  matchedTopics,
-  onScopeChange,
-  onConfirmScope,
-  onGenerateStudy,
+  notesLines,
 }) {
   const isSheet = variant === "sheet";
   const headingRef = useRef(null);
@@ -84,11 +76,6 @@ export default function StudioSidebar({
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [onClose]);
-
-  // The scope bar drives study generation, so it belongs with the tabs that make
-  // study material — not with the document reader or the fact-check list.
-  // Scope governs what a generate run covers, so it belongs with the notes.
-  const showScope = activeTab === "notes";
 
   const tabClass = (selected) =>
     [
@@ -204,6 +191,22 @@ export default function StudioSidebar({
           />
           </>
         )}
+        {activeTab === "notes" &&
+          (notesLines?.length > 0 ? (
+            <NotesDocument
+              lines={notesLines}
+              flags={flags}
+              gaps={coverageGaps}
+              onHighlight={onHighlight}
+              onAcceptFlag={onAcceptFlag}
+              onDismissFlag={onDismissFlag}
+              onCitationClick={onCitationClick}
+            />
+          ) : (
+            <p className="p-4 text-[13px] text-[var(--surface-muted)]">
+              No notes yet. Use the Notes chip in Chat to write them from your board.
+            </p>
+          ))}
         {activeTab === "documents" && (
           <DocumentsPanel
             variant="embedded"
@@ -220,18 +223,6 @@ export default function StudioSidebar({
         )}
       </div>
 
-      {/* Scope is the contract for what a generate run covers, so it sits directly
-          above the action it governs rather than inside a tab that can scroll away. */}
-      {showScope && scope && (
-        <ScopeBar
-          scope={scope}
-          diff={scopeDiff}
-          matchedTopics={matchedTopics}
-          onScopeChange={onScopeChange}
-          onConfirmScope={onConfirmScope}
-          onGenerate={onGenerateStudy}
-        />
-      )}
     </aside>
   );
 }
@@ -263,12 +254,7 @@ StudioSidebar.propTypes = {
   onAcceptFlag: PropTypes.func,
   onDismissFlag: PropTypes.func,
   onCitationClick: PropTypes.func,
-  scope: PropTypes.object,
-  scopeDiff: PropTypes.object,
-  matchedTopics: PropTypes.arrayOf(PropTypes.string),
-  onScopeChange: PropTypes.func,
-  onConfirmScope: PropTypes.func,
-  onGenerateStudy: PropTypes.func,
+  notesLines: PropTypes.array,
 };
 
 export { TABS };
