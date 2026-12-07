@@ -111,11 +111,19 @@ describe("CanvasMenu", () => {
     ...over,
   });
 
-  it("lists its items in order and has no Back to dashboard", () => {
+  it("groups its items as export | view | clear, and has no Back to dashboard", () => {
     render(<CanvasMenu {...menuProps()} />);
-    const items = screen.getAllByRole("menuitem").map((i) => i.textContent);
-    expect(items).toEqual([
-      "Export PNG", "Export PDF", "Zoom to fit", "Extract text (OCR)", "Show grid", "Clear canvas",
+    // Walk the menu in order, cutting a new group at every separator.
+    const groups = [[]];
+    for (const node of screen.getByRole("menu").children) {
+      if (node.tagName === "HR") groups.push([]);
+      else groups.at(-1).push(node.textContent);
+    }
+    // "Extract text (OCR)" is removed by the OCR slice; it sits last in the view group until then.
+    expect(groups).toEqual([
+      ["Export PNG", "Export PDF"],
+      ["Zoom to fit", "Show grid", "Canvas background", "Extract text (OCR)"],
+      ["Clear canvas"],
     ]);
     expect(screen.queryByText(/back to dashboard/i)).toBeNull();
   });
@@ -144,6 +152,16 @@ describe("CanvasMenu", () => {
     await userEvent.click(screen.getByRole("menuitem", { name: "Clear canvas" }));
     await userEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Clear canvas" }));
     expect(p.onClearCanvas).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+  });
+
+  it("asks \"Clear the board for everyone?\" and pressing Enter on open does not clear", async () => {
+    const p = menuProps();
+    render(<CanvasMenu {...p} />);
+    await userEvent.click(screen.getByRole("menuitem", { name: "Clear canvas" }));
+    expect(screen.getByRole("alertdialog", { name: "Clear the board for everyone?" })).toBeInTheDocument();
+    await userEvent.keyboard("{Enter}");
+    expect(p.onClearCanvas).not.toHaveBeenCalled();
     expect(screen.queryByRole("alertdialog")).toBeNull();
   });
 });

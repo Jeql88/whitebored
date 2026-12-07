@@ -166,17 +166,19 @@ export function CanvasMenu({ gridMode, onExport, onZoomToFit, onExtractText, onT
         <MainMenu.Item onSelect={onZoomToFit} icon={<Maximize size={16} />}>
           Zoom to fit
         </MainMenu.Item>
-        <MainMenu.Item onSelect={onExtractText} icon={<ScanText size={16} />}>
-          Extract text (OCR)
-        </MainMenu.Item>
         <MainMenu.Item onSelect={onToggleGrid} icon={<Grid3x3 size={16} />}>
           {gridMode ? "Hide grid" : "Show grid"}
         </MainMenu.Item>
+        <MainMenu.DefaultItems.ChangeCanvasBackground />
+        {/* Temporary: the OCR slice deletes this item. */}
+        <MainMenu.Item onSelect={onExtractText} icon={<ScanText size={16} />}>
+          Extract text (OCR)
+        </MainMenu.Item>
+        <MainMenu.Separator />
+        {/* Destructive action sits alone, away from the everyday view items. */}
         <MainMenu.Item onSelect={() => setConfirmingClear(true)} icon={<Trash2 size={16} />}>
           Clear canvas
         </MainMenu.Item>
-        <MainMenu.Separator />
-        <MainMenu.DefaultItems.ChangeCanvasBackground />
       </MainMenu>
 
       {confirmingClear && (
@@ -188,10 +190,10 @@ export function CanvasMenu({ gridMode, onExport, onZoomToFit, onExtractText, onT
             className="w-full max-w-sm rounded-xl border border-[var(--surface-border)] bg-[var(--surface-card)] p-5 shadow-2xl"
           >
             <h2 id="clear-canvas-title" className="font-semibold text-[var(--surface-text)]">
-              Clear the whole canvas?
+              Clear the board for everyone?
             </h2>
             <p className="mt-1 text-sm text-[var(--surface-muted)]">
-              This removes everything for everyone on the board.
+              This removes everything on the board, for every collaborator.
             </p>
             <div className="mt-4 flex justify-end gap-2">
               {/* Cancel is the default focus: Enter must never destroy the board. */}
