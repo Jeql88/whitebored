@@ -213,6 +213,15 @@ function initSocket(io) {
           const stored = doc?.transcription?.boardVersion;
           return !stored || stored !== boardVersion(elements);
         },
+        // The client does the reading (ink is rasterized in the browser) and stores
+        // it before sending /read-board, so the fresh read is the stored one. A
+        // client-side failure is passed along so the reply does not report a stale
+        // reading as if it were new.
+        forceRead: async (boardId, { readFailed } = {}) => {
+          if (readFailed) throw new Error("the board could not be read");
+          const doc = await getCollections().notes.findOne({ boardId });
+          return doc?.transcription || { entries: [] };
+        },
         // Chat can write the notes itself, from whatever the last read produced.
         // It deliberately does NOT re-run the vision pipeline here: the board text
         // it already has is what chat answers from, and reusing it keeps a notes

@@ -1,6 +1,6 @@
 "use strict";
 
-const { classifyIntent } = require("./intent");
+const { parseCommand } = require("./commands");
 
 // The AI-chat Socket.IO channel (slice #13, D10) — the "Chat" tab's transport. It
 // wires the chat responder to a socket without the responder or its tests ever
@@ -30,13 +30,14 @@ function registerChatHandlers(socket, {
   needsRead,   // (boardId, elements) -> boolean
   makeNotes,   // (boardId, opts) -> notes record
   makeCards,   // (boardId, opts) -> cards collection
+  forceRead,   // (boardId, { readFailed }) -> the artifact the client just read and stored
 } = {}) {
   if (!responder || typeof responder.answer !== "function") {
     throw new Error("registerChatHandlers: a chat responder is required");
   }
 
   socket.on("aiChatMessage", async (payload = {}) => {
-    const { boardId, text, elements, model } = payload;
+    const { boardId, text, elements, model, readFailed } = payload;
     if (!boardId || typeof boardId !== "string") return;
     const question = typeof text === "string" ? text.trim() : "";
     if (!question) return; // empty question — nothing to ask, no model call
@@ -53,7 +54,23 @@ function registerChatHandlers(socket, {
     }
 
     try {
-      const intent = classifyIntent(question);
+      const { action, attempted } = parseCommand(question);
+
+      // An unrecognised slash command is a typo, not a question. Answering it as
+      // prose would hide the mistake and spend a model call doing so.
+      if (action === "unknown") {
+        socket.emit("aiChatReply", {
+          boardId,
+          message: {
+            role: "assistant",
+            text: `I do not know the command ${attempted}. Try /generate-notes, /generate-flashcards or /read-board — or just ask in your own words.`,
+            source: { bucket: "general", label: "general knowledge", addableToNotes: false },
+          },
+        });
+        return;
+      }
+
+      const intent = action;
 
       // Tell the user what is about to happen. A request that has to re-read the
       // board takes far longer than one that does not, and silence for that long
@@ -70,6 +87,32 @@ function registerChatHandlers(socket, {
         });
       }
 
+      // An explicit re-read is its own outcome: the user asked for the board to be
+      // looked at again, so report what was found rather than silently answering.
+      if (intent === "read") {
+        socket.emit("aiChatStatus", { boardId, status: "reading", message: "Reading your board…" });
+        const fresh = typeof forceRead === "function"
+          ? await forceRead(boardId, { elements, model, readFailed: readFailed === true, userId: socket.user?.userId }).catch((e) => ({ error: e }))
+          : null;
+        const words = fresh?.error
+          ? null
+          : (fresh?.entries || []).flatMap((e) => e.segments || [])
+              .filter((sg) => String(sg?.text || "").trim()).length;
+        socket.emit("aiChatReply", {
+          boardId,
+          message: {
+            role: "assistant",
+            text: fresh?.error
+              ? "I could not read the board just now. Your previous reading is still in use."
+              : words
+                ? `I read your board and found ${words} pieces of text. Ask me anything about it, or say /generate-notes.`
+                : "I read your board but could not make out any writing. Try writing a little larger.",
+            source: { bucket: "board", label: "from your board", addableToNotes: false },
+          },
+        });
+        return;
+      }
+
       // Acting on the board is a different job from answering about it.
       if (intent === "notes" && typeof makeNotes === "function") {
         socket.emit("aiChatStatus", { boardId, status: "working", message: "Writing your notes…" });
@@ -79,10 +122,13 @@ function registerChatHandlers(socket, {
           message: {
             role: "assistant",
             text: record?.lines?.length
-              ? `I wrote ${record.lines.length} notes from your board. They are in the Notes tab.`
-              : "I read your board but could not write notes that trace back to it.",
+              ? `Here are ${record.lines.length} notes from your board.`
+              : "I read your board but could not write notes that trace back to it. Try adding more written detail.",
             source: { bucket: "board", label: "from your board", addableToNotes: false },
-            artifact: { kind: "notes", count: record?.lines?.length ?? 0 },
+            // The lines ride WITH the message: notes live in the transcript now,
+            // so the client renders them as a document rather than linking away
+            // to a tab that no longer exists.
+            artifact: { kind: "notes", lines: record?.lines || [] },
           },
         });
         return;
@@ -99,7 +145,7 @@ function registerChatHandlers(socket, {
               ? `I made ${deck.cards.length} flashcards. Open Study to review them.`
               : "I could not make flashcards from this board yet — try adding more written detail.",
             source: { bucket: "board", label: "from your board", addableToNotes: false },
-            artifact: { kind: "cards", count: deck?.cards?.length ?? 0 },
+            artifact: { kind: "cards", count: deck?.cards?.length ?? 0, cards: deck?.cards || [] },
           },
         });
         return;

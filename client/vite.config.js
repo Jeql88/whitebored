@@ -19,14 +19,14 @@ export default defineConfig({
   resolve: {
     dedupe: ["react", "react-dom"],
   },
-  // The crop-grouping module is shared with the server (pure, dependency-free) so
+  // The crop-grouping module (and the chat command parser) is shared with the server (pure, dependency-free) so
   // the client and the recognizer cannot disagree about what a crop is. It is
   // CommonJS and lives OUTSIDE this workspace root, so Rollup skips its usual
   // CJS interop for it; including it here applies the transform and makes its
   // `module.exports` importable as a default binding.
   build: {
     commonjsOptions: {
-      include: [/server[\/]recognition/, /node_modules/],
+      include: [/server[\/](recognition|aichat)/, /node_modules/],
     },
   },
   // Vite refuses to serve files above the project root in dev unless allowed.

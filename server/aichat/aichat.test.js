@@ -352,3 +352,80 @@ test("without a maker wired, a make request still answers rather than failing", 
   const reply = socket.emitted.find((e) => e.event === "aiChatReply");
   assert.equal(reply.payload.message.text, "an answer");
 });
+
+test("an unknown slash command names the mistake and costs no model call", async () => {
+  let answered = false;
+  const socket = chatSocket();
+  registerChatHandlers(socket, {
+    responder: { answer: async () => { answered = true; return { role: "assistant", text: "x" }; } },
+  });
+
+  await socket.fire("aiChatMessage", { boardId: "b1", text: "/generat-notes" });
+
+  assert.equal(answered, false, "a typo must not reach the model");
+  const reply = socket.emitted.find((e) => e.event === "aiChatReply");
+  assert.match(reply.payload.message.text, /\/generat-notes/);
+  assert.match(reply.payload.message.text, /generate-notes/);
+});
+
+test("/read-board reports what it found", async () => {
+  const socket = chatSocket();
+  registerChatHandlers(socket, {
+    responder: stubResponder,
+    forceRead: async () => ({
+      entries: [{ segments: [{ text: "Mitosis" }, { text: "Meiosis" }] }],
+    }),
+  });
+
+  await socket.fire("aiChatMessage", { boardId: "b1", text: "/read-board" });
+
+  const reply = socket.emitted.find((e) => e.event === "aiChatReply");
+  assert.match(reply.payload.message.text, /2 pieces of text/);
+});
+
+test("/read-board that fails keeps the previous reading rather than erroring", async () => {
+  const socket = chatSocket();
+  registerChatHandlers(socket, {
+    responder: stubResponder,
+    forceRead: async () => { throw new Error("quota"); },
+  });
+
+  await socket.fire("aiChatMessage", { boardId: "b1", text: "/read-board" });
+
+  const reply = socket.emitted.find((e) => e.event === "aiChatReply");
+  assert.match(reply.payload.message.text, /previous reading is still in use/);
+  assert.ok(!socket.emitted.some((e) => e.event === "aiChatError"), "not a hard error");
+});
+
+test("generated notes ride back with the message so chat can render them", async () => {
+  const socket = chatSocket();
+  registerChatHandlers(socket, {
+    responder: stubResponder,
+    makeNotes: async () => ({ lines: [{ text: "a note", kind: "key-point", sourceElementIds: ["s1"] }] }),
+  });
+
+  await socket.fire("aiChatMessage", { boardId: "b1", text: "/generate-notes" });
+
+  const reply = socket.emitted.find((e) => e.event === "aiChatReply");
+  assert.equal(reply.payload.message.artifact.kind, "notes");
+  assert.equal(reply.payload.message.artifact.lines.length, 1);
+});
+
+test("/read-board after the client's own read failed says so instead of reporting a stale reading", async () => {
+  let seen;
+  const socket = chatSocket();
+  registerChatHandlers(socket, {
+    responder: stubResponder,
+    forceRead: async (_boardId, opts) => {
+      seen = opts;
+      if (opts.readFailed) throw new Error("the board could not be read");
+      return { entries: [{ segments: [{ text: "stale" }] }] };
+    },
+  });
+
+  await socket.fire("aiChatMessage", { boardId: "b1", text: "/read-board", readFailed: true });
+
+  assert.equal(seen.readFailed, true);
+  const reply = socket.emitted.find((e) => e.event === "aiChatReply");
+  assert.match(reply.payload.message.text, /previous reading is still in use/);
+});

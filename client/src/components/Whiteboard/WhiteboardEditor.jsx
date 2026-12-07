@@ -61,6 +61,7 @@ import ChatPanel from "./ChatPanel";
 import { addToNotesPayload } from "../../utils/addToNotes";
 import { extractPdfPageTexts, hasTextLayer } from "../../utils/pdfText";
 import { buildBoardCrops } from "../../utils/boardCrops";
+import commandsModule from "../../../../server/aichat/commands.js";
 import StudioSidebar from "./StudioSidebar";
 import Minimap from "./Minimap";
 import UserMenu from "../UserMenu";
@@ -542,16 +543,26 @@ export default function WhiteboardEditor() {
   // read exactly once. This replaces three separate buttons, two of which
   // depended on the vision pipeline whether or not anything had changed.
   const sendAiChat = useCallback(
-    (text) => {
+    async (text) => {
       const s = socketRef.current;
       if (!s || !text?.trim()) return;
       setAiChat((prev) => [...prev, { role: "user", text }]);
       setAiPending(true);
+      // Reading the board needs the browser — ink is rasterized here, not on the
+      // server — so a read request reads (and stores) first, then asks the server
+      // to report on what was stored. The same parser the server uses decides
+      // what counts as a read, so "/read-board" and "read my board" agree.
+      let readFailed;
+      if (commandsModule.parseCommand(text).action === "read") {
+        const artifact = await readBoardRef.current?.();
+        readFailed = !artifact;
+      }
       const api = apiRef.current;
       s.emit("aiChatMessage", {
         boardId: whiteboardId,
         text,
         model: aiModel || undefined,
+        readFailed,
         // The geometry only — no images. The server compares it against the board
         // it last read and asks for a re-read if, and only if, it differs.
         elements: api ? api.getSceneElements().filter((el) => !el.isDeleted) : [],
@@ -690,6 +701,9 @@ export default function WhiteboardEditor() {
     }
     return result.artifact;
   }, [whiteboardId, aiModel]);
+  // sendAiChat is declared above this and needs to call it.
+  const readBoardRef = useRef(readBoard);
+  readBoardRef.current = readBoard;
 
   const generateNotes = useCallback(async () => {
     if (notesBusy || transcribing) return;

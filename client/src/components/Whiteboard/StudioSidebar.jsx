@@ -1,8 +1,7 @@
 import React, { useEffect, useRef } from "react";
 import PropTypes from "prop-types";
-import { NotebookPen, Sparkles, FileText, X } from "lucide-react";
+import { Sparkles, FileText, X } from "lucide-react";
 
-import NotesDocument from "./NotesDocument";
 import ChatPanel from "./ChatPanel";
 import DocumentsPanel from "./DocumentsPanel";
 import ScopeBar from "./ScopeBar";
@@ -24,8 +23,11 @@ import ScopeBar from "./ScopeBar";
 // neither is a place you go — a contradiction is a property of a specific note
 // line, and a gap is something missing from the notes as a whole. Both now render
 // inside the notes document itself, where the thing they describe actually is.
+// Two destinations. Notes had its own tab, which meant two ways to do the same
+// thing: chat could already write notes, and the tab duplicated it with a second
+// button and a second mental model. Notes are now a RESULT that appears in the
+// conversation that asked for them, so there is one place to ask for anything.
 const TABS = [
-  { id: "notes", label: "Notes", Icon: NotebookPen },
   { id: "chat", label: "Chat", Icon: Sparkles },
   { id: "documents", label: "Documents", Icon: FileText },
 ];
@@ -35,16 +37,9 @@ export default function StudioSidebar({
   onTabChange,
   onClose,
   variant = "docked",
-  transcript,
-  transcribing,
-  onReread,
   aiModels = [],
   aiModel = "",
   onAiModelChange,
-  onGenerateNotes,
-  onRegenerateNotes,
-  notesLines,
-  notesBusy,
   onHighlight,
   messages,
   chatPending,
@@ -163,94 +158,6 @@ export default function StudioSidebar({
         aria-labelledby={"studio-tab-" + activeTab}
         className="min-h-0 flex-1 overflow-y-auto"
       >
-        {activeTab === "notes" && (
-          <div className="flex flex-col">
-            {/* One action, whole pipeline: reads the board and writes notes. The
-                review step below appears only when the AI was actually unsure, so
-                a clean board goes straight from this button to notes (D3 still
-                holds — notes are never written from text the user could not
-                correct; they just are not asked to when there is nothing to fix). */}
-            <div className="border-b border-[var(--surface-border)] p-3">
-              <button
-                type="button"
-                onClick={() => (notesLines.length > 0 ? onReread?.() : onGenerateNotes?.())}
-                disabled={transcribing || notesBusy}
-                className="w-full rounded-lg bg-brand-600 px-3 py-2 text-xs font-semibold text-white transition-colors hover:bg-brand-700 disabled:opacity-50"
-              >
-                {transcribing
-                  ? "Reading your board…"
-                  : notesBusy
-                    ? "Writing notes…"
-                    : notesLines.length > 0
-                      ? "Re-read board & update notes"
-                      : "Generate notes"}
-              </button>
-
-              {/* Each model has its own free-tier allowance and its own congestion,
-                  so switching is the way out of both "used up for today" and a
-                  model that is temporarily slow. Left on Auto, the server starts
-                  with the fastest and falls through on 429/503 by itself. */}
-              {aiModels.length > 0 && (
-                <label className="mt-2 block">
-                  <span className="sr-only">AI model</span>
-                  <select
-                    aria-label="AI model"
-                    value={aiModel}
-                    onChange={(e) => onAiModelChange?.(e.target.value)}
-                    disabled={transcribing || notesBusy}
-                    className="w-full rounded-lg border border-[var(--surface-border)] bg-[var(--surface-bg)] px-2 py-1 text-[11px] text-[var(--surface-text)] disabled:opacity-50"
-                  >
-                    <option value="">Auto — fastest available</option>
-                    {aiModels.map((m) => (
-                      <option key={m.id} value={m.id}>
-                        {m.label}
-                        {m.note ? ` — ${m.note}` : ""}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              )}
-
-              {notesLines.length > 0 && (
-                <button
-                  type="button"
-                  onClick={() => onRegenerateNotes?.()}
-                  disabled={notesBusy}
-                  className="mt-2 w-full rounded-lg border border-[var(--surface-border)] px-3 py-1.5 text-[11px] font-medium text-[var(--surface-muted)] transition-colors hover:bg-[var(--surface-hover)] hover:text-[var(--surface-text)] disabled:opacity-50"
-                >
-                  Rewrite notes (keeps your edits)
-                </button>
-              )}
-            </div>
-
-            {notesBusy && notesLines.length === 0 && (
-              <p role="status" className="px-3 py-2 text-[11px] text-[var(--surface-muted)]">
-                Writing your notes…
-              </p>
-            )}
-
-            {notesLines.length > 0 && (
-              <NotesDocument
-                lines={notesLines}
-                flags={flags}
-                gaps={coverageGaps}
-                onHighlight={onHighlight}
-                onAcceptFlag={onAcceptFlag}
-                onDismissFlag={onDismissFlag}
-                onCitationClick={onCitationClick}
-              />
-            )}
-
-            {!transcript && !notesLines.length && !notesBusy && (
-              <div className="p-4 text-center">
-                <p className="text-xs text-[var(--surface-muted)]">
-                  Turn what you have drawn into study notes. Anything the AI cannot
-                  read clearly is flagged for you to fix before notes are written.
-                </p>
-              </div>
-            )}
-          </div>
-        )}
         {activeTab === "chat" && (
           <>
             {/* The same picker as the notes tab: chat is now where notes and
@@ -285,6 +192,15 @@ export default function StudioSidebar({
             pending={chatPending}
             onSend={onSendChat}
             onAddToNotes={onAddToNotes}
+            // Notes are a RESULT in the conversation now, so the renderer and the
+            // things it needs (highlighting a line back to the board, fact-check
+            // flags, coverage gaps) travel with the transcript.
+            onHighlight={onHighlight}
+            flags={flags}
+            coverageGaps={coverageGaps}
+            onAcceptFlag={onAcceptFlag}
+            onDismissFlag={onDismissFlag}
+            onCitationClick={onCitationClick}
           />
           </>
         )}
@@ -325,16 +241,9 @@ StudioSidebar.propTypes = {
   onTabChange: PropTypes.func,
   onClose: PropTypes.func,
   variant: PropTypes.oneOf(["docked", "sheet"]),
-  transcript: PropTypes.object,
-  transcribing: PropTypes.bool,
-  onReread: PropTypes.func,
   aiModels: PropTypes.array,
   aiModel: PropTypes.string,
   onAiModelChange: PropTypes.func,
-  onGenerateNotes: PropTypes.func,
-  onRegenerateNotes: PropTypes.func,
-  notesLines: PropTypes.array,
-  notesBusy: PropTypes.bool,
   onHighlight: PropTypes.func,
   messages: PropTypes.array,
   chatPending: PropTypes.bool,
