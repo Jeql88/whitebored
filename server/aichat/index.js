@@ -50,7 +50,7 @@ const DEFAULT_CONTEXT_K = 6;
 const { requestFor } = require("../prompts");
 const { parseMarkers, visibleText } = require("./markers");
 
-function buildRequest({ userId, question, boardText, hits }) {
+function buildRequest({ userId, question, boardText, hits, history }) {
   const boardBlock = boardText && boardText.trim() ? boardText.trim() : "(empty)";
   const docBlock =
     hits.length > 0
@@ -60,6 +60,7 @@ function buildRequest({ userId, question, boardText, hits }) {
       : "(no documents)";
   return requestFor("chat.answer", {
     userId,
+    history,
     parts: [
       { text: `BOARD context:\n${boardBlock}` },
       { text: `DOCUMENT context:\n${docBlock}` },
@@ -98,10 +99,10 @@ function createChatResponder({ gemini, retrieve, documents } = {}) {
     const { text, citation } = parseMarkers(raw);
     const docMeta = await documentMetaFor(hits);
     const source = classifyProvenance({ answer: text, citation, boardText, hits, documents: docMeta });
-    return { role: "assistant", text, source };
+    return { role: "assistant", kind: "answer", text, source };
   }
 
-  async function answer({ question, boardText = "", scope = {}, userId, signal, onDelta, onWaiting } = {}) {
+  async function answer({ question, boardText = "", scope = {}, userId, history = [], signal, onDelta, onWaiting } = {}) {
     const q = typeof question === "string" ? question.trim() : "";
     if (!q) {
       throw new Error("createChatResponder.answer: a question is required");
@@ -122,7 +123,7 @@ function createChatResponder({ gemini, retrieve, documents } = {}) {
 
     let result;
     try {
-      result = await gemini.stream(buildRequest({ userId, question: q, boardText, hits }), { signal, onText });
+      result = await gemini.stream(buildRequest({ userId, question: q, boardText, hits, history }), { signal, onText });
       if (result.status === "deferred") {
         if (typeof onWaiting === "function") onWaiting();
         result = await result.done;

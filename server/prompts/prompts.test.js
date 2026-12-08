@@ -113,3 +113,17 @@ test("readList still fails loudly on a reply with no list at all", () => {
     console.warn = warn;
   }
 });
+
+test("earlier conversation goes before the current turn, with the model's turns as model", () => {
+  const request = requestFor("chat.answer", {
+    parts: [{ text: "Question:\nand then?" }],
+    history: [
+      { role: "user", text: "What is first?" },
+      { role: "assistant", text: "Approval." },
+    ],
+  });
+  assert.deepEqual(
+    request.contents.map((c) => [c.role, c.parts[0].text]),
+    [["user", "What is first?"], ["model", "Approval."], ["user", "Question:\nand then?"]]
+  );
+});

@@ -278,7 +278,9 @@ const THINKING = { minimal: { thinkingLevel: "MINIMAL" } };
 // user content; the prompt itself goes in systemInstruction. The prompt's name and
 // version ride along for usage records; the client never sends them to the model.
 // There is no model here: the central module picks it from the job (slice 31).
-function requestFor(name, { userId, parts = [], options, job } = {}) {
+// `history` is earlier conversation, oldest first, as [{ role: "user"|"assistant",
+// text }]; it goes before the current turn, with the model's turns as "model".
+function requestFor(name, { userId, parts = [], options, job, history = [] } = {}) {
   const entry = getPrompt(name);
   const config = { systemInstruction: systemText(entry, options) };
   if (entry.schema) {
@@ -290,7 +292,10 @@ function requestFor(name, { userId, parts = [], options, job } = {}) {
   const request = {
     userId,
     prompt: { name: entry.name, version: entry.version },
-    contents: [{ role: "user", parts }],
+    contents: [
+      ...history.map((t) => ({ role: t.role === "user" ? "user" : "model", parts: [{ text: String(t.text) }] })),
+      { role: "user", parts },
+    ],
     config,
   };
   const chosenJob = job || entry.job;

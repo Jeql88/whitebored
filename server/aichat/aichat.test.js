@@ -1028,3 +1028,108 @@ test("Stop for a board with nothing streaming does nothing", async () => {
 
   assert.deepEqual(socket.emitted, []);
 });
+
+// --- conversation memory (slice 33) --------------------------------------------------
+
+// The earlier turns the model was sent: every content entry before the current question.
+const priorTurns = (request) =>
+  request.contents.slice(0, -1).map((c) => [c.role, c.parts.map((p) => p.text).join("")]);
+
+test("a follow-up question is sent with the earlier question and answer", async () => {
+  const stub = createGeminiStub();
+  stub.enqueue(modelReply({ answer: "First approval, then review." }));
+  stub.enqueue(modelReply({ answer: "Review checks the approved draft." }));
+  const history = fakeHistory();
+  const socket = chatSocket({ userId: "u1" });
+  registerChatHandlers(socket, { responder: makeResponder(stub), history, boardText: async () => "approval, review" });
+
+  await socket.fire("aiChatMessage", { boardId: "b1", text: "What is the order?" });
+  await socket.fire("aiChatMessage", { boardId: "b1", text: "Explain the second point more" });
+
+  const second = stub.calls[1];
+  assert.deepEqual(priorTurns(second), [
+    ["user", "What is the order?"],
+    ["model", "First approval, then review."],
+  ]);
+  // The board and the question still travel in the current turn.
+  const current = second.contents.at(-1).parts.map((p) => p.text).join("\n");
+  assert.match(current, /approval, review/);
+  assert.match(current, /Explain the second point more/);
+});
+
+test("only the last ten turns are sent", async () => {
+  const stub = createGeminiStub();
+  stub.enqueue(modelReply({ answer: "ok" }));
+  const history = fakeHistory();
+  for (let i = 1; i <= 8; i++) {
+    await history.append("b1", "u1", { role: "user", text: `q${i}` });
+    await history.append("b1", "u1", { role: "assistant", text: `a${i}`, kind: "answer" });
+  }
+  const socket = chatSocket({ userId: "u1" });
+  registerChatHandlers(socket, { responder: makeResponder(stub), history });
+
+  await socket.fire("aiChatMessage", { boardId: "b1", text: "and now?" });
+
+  const turns = priorTurns(stub.calls[0]);
+  assert.equal(turns.length, 10);
+  assert.deepEqual(turns[0], ["user", "q4"]);
+  assert.deepEqual(turns.at(-1), ["model", "a8"]);
+});
+
+test("job turns and failed turns stay out of what the model remembers", async () => {
+  const stub = createGeminiStub();
+  stub.enqueue(modelReply({ answer: "ok" }));
+  const history = fakeHistory();
+  const say = (role, text, extra = {}) => history.append("b1", "u1", { role, text, ...extra });
+  await say("user", "What is mitosis?");
+  await say("assistant", "Cell division.", { kind: "answer" });
+  await say("user", "Write notes"); // a chip
+  await say("assistant", "Wrote 4 notes.", { artifact: { kind: "notes", lines: [1, 2, 3, 4] } });
+  await say("user", "/read-board");
+  await say("assistant", "I read your board and found 3 pieces of text.");
+  await say("user", "What about meiosis?"); // its answer failed outright: nothing saved
+  await say("user", "Why does it matter?");
+  await say("assistant", "Because it", { kind: "answer", interrupted: true });
+  await say("user", "Say more about division");
+  await say("assistant", "Division splits", { kind: "answer", stopped: true });
+  const socket = chatSocket({ userId: "u1" });
+  registerChatHandlers(socket, { responder: makeResponder(stub), history });
+
+  await socket.fire("aiChatMessage", { boardId: "b1", text: "and now?" });
+
+  assert.deepEqual(priorTurns(stub.calls[0]), [
+    ["user", "What is mitosis?"],
+    ["model", "Cell division."],
+    ["user", "Say more about division"],
+    ["model", "Division splits"],
+  ]);
+});
+
+test("only the caller's own turns are sent", async () => {
+  const stub = createGeminiStub();
+  stub.enqueue(modelReply({ answer: "ok" }));
+  const history = fakeHistory();
+  await history.append("b1", "u2", { role: "user", text: "their secret question" });
+  await history.append("b1", "u2", { role: "assistant", text: "their answer", kind: "answer" });
+  const socket = chatSocket({ userId: "u1" });
+  registerChatHandlers(socket, { responder: makeResponder(stub), history });
+
+  await socket.fire("aiChatMessage", { boardId: "b1", text: "hello?" });
+
+  assert.deepEqual(priorTurns(stub.calls[0]), []);
+});
+
+test("after Clear chat no earlier turns are sent", async () => {
+  const stub = createGeminiStub();
+  stub.enqueue(modelReply({ answer: "First." }));
+  stub.enqueue(modelReply({ answer: "Second." }));
+  const history = fakeHistory();
+  const socket = chatSocket({ userId: "u1" });
+  registerChatHandlers(socket, { responder: makeResponder(stub), history });
+
+  await socket.fire("aiChatMessage", { boardId: "b1", text: "one" });
+  await socket.fire("aiChatClear", { boardId: "b1" });
+  await socket.fire("aiChatMessage", { boardId: "b1", text: "two" });
+
+  assert.deepEqual(priorTurns(stub.calls[1]), []);
+});

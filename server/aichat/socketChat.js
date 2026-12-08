@@ -4,6 +4,7 @@ const { parseCommand } = require("./commands");
 const { applyDiff, includesBoard, retrievalDocIds } = require("../scope");
 const { parseTypedScope } = require("../scope/typed");
 const { needsReview, unclearEntries, countUnclear, applyCorrections } = require("../transcription/review");
+const { contextTurns } = require("./history");
 
 // What a chip's turn says in the transcript. The client shows the same words.
 const CHIP_LABELS = { notes: "Write notes", cards: "Make flashcards" };
@@ -274,6 +275,12 @@ function registerChatHandlers(socket, {
     const question = typeof text === "string" ? text.trim() : "";
     if (!question) return; // empty question — nothing to ask, no model call
     if (!(await allowedOn(boardId))) return;
+    // What the model remembers (slice 33): the caller's own earlier turns, read
+    // before this question is saved so it isn't sent twice. Guests have none.
+    const historyUserId = historyUser();
+    const earlier = historyUserId
+      ? contextTurns(await history.load(boardId, historyUserId).catch(() => []))
+      : [];
     await save(boardId, { role: "user", text: question });
 
     try {
@@ -385,6 +392,7 @@ function registerChatHandlers(socket, {
           boardText: board || "",
           scope: docIds === null ? { boardId } : { boardId, docIds },
           userId: socket.user?.userId,
+          history: earlier,
           signal: controller.signal,
           onDelta: (text) => socket.emit("aiChatDelta", { boardId, text }),
           onWaiting: () =>

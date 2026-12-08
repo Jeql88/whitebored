@@ -10,6 +10,8 @@
 // record. Workstream 2 reads the last turns from here as model context.
 
 const HISTORY_CAP = 200;
+// How many earlier turns go to the model with each question (slice 33).
+const CONTEXT_TURNS = 10;
 
 function summarize(message = {}) {
   const out = {
@@ -17,6 +19,8 @@ function summarize(message = {}) {
     text: String(message.text || ""),
   };
   if (message.source) out.source = message.source;
+  // An answer is marked as one, so the model's memory can tell it from job replies.
+  if (message.kind === "answer") out.kind = "answer";
   if (message.stopped) out.stopped = true;
   if (message.interrupted) out.interrupted = true;
   const a = message.artifact;
@@ -28,6 +32,24 @@ function summarize(message = {}) {
     out.artifact = { kind: a.kind, count };
   }
   return out;
+}
+
+// The turns the model remembers (slice 33): questions and the answers they got,
+// finished or stopped. Job replies (notes, cards, reads, scope) and the requests
+// that asked for them stay out, as does a question whose answer failed — they are
+// actions, not conversation, and would only crowd the context.
+function contextTurns(messages = [], { limit = CONTEXT_TURNS } = {}) {
+  const isAnswer = (m) =>
+    m && m.role === "assistant" && m.kind === "answer" && !m.interrupted && String(m.text || "").trim();
+  const turns = [];
+  for (let i = 0; i < messages.length - 1; i++) {
+    const q = messages[i];
+    const a = messages[i + 1];
+    if (q?.role !== "user" || !String(q.text || "").trim() || !isAnswer(a)) continue;
+    turns.push({ role: "user", text: q.text }, { role: "assistant", text: a.text });
+    i++;
+  }
+  return turns.slice(-limit);
 }
 
 function createHistoryStore({ collection } = {}) {
@@ -50,4 +72,4 @@ function createHistoryStore({ collection } = {}) {
   };
 }
 
-module.exports = { createHistoryStore, summarize, HISTORY_CAP };
+module.exports = { createHistoryStore, summarize, contextTurns, HISTORY_CAP, CONTEXT_TURNS };
