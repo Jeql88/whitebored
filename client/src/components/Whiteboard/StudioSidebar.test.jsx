@@ -109,44 +109,13 @@ describe("StudioSidebar — embedded panel chrome", () => {
   });
 });
 
-// Each model has its own free-tier allowance, so switching is how a user keeps
-// working after exhausting one — and how they escape a congested model. Chat is
-// where everything is requested now, so the picker lives on the chat tab.
-describe("StudioSidebar — model picker", () => {
-  const models = [
-    { id: "gemini-3.5-flash-lite", label: "Flash Lite 3.5", note: "Fastest." },
-    { id: "gemini-3.8-flash", label: "Flash 3.8", note: "Best for notes." },
-  ];
-
-  it("offers the models the server reports, defaulting to automatic", () => {
-    renderSidebar({ activeTab: "chat", aiModels: models });
-
-    const select = screen.getByRole("combobox", { name: /ai model for chat/i });
-    expect(select).toHaveValue("");
-    expect(screen.getByRole("option", { name: /auto/i })).toBeInTheDocument();
-    expect(screen.getByRole("option", { name: /flash lite 3\.5/i })).toBeInTheDocument();
-  });
-
-  it("reports the chosen model so it can be remembered and sent", async () => {
-    const onAiModelChange = vi.fn();
-    renderSidebar({ activeTab: "chat", aiModels: models, onAiModelChange });
-
-    await userEvent.selectOptions(
-      screen.getByRole("combobox", { name: /ai model for chat/i }),
-      "gemini-3.8-flash"
-    );
-
-    expect(onAiModelChange).toHaveBeenCalledWith("gemini-3.8-flash");
-  });
-
-  it("shows no picker when the server offers no choice", () => {
-    renderSidebar({ activeTab: "chat", aiModels: [] });
-    expect(screen.queryByRole("combobox", { name: /ai model for chat/i })).not.toBeInTheDocument();
-  });
-
-  it("locks the picker while a reply is pending, so the model cannot change mid-flight", () => {
-    renderSidebar({ activeTab: "chat", aiModels: models, chatPending: true });
-    expect(screen.getByRole("combobox", { name: /ai model for chat/i })).toBeDisabled();
+// The server picks the model and falls back between models on its own, so users
+// no longer choose one (overhaul slice 31).
+describe("StudioSidebar — no model picker", () => {
+  it("offers no model choice, even when handed a list of models", () => {
+    renderSidebar({ activeTab: "chat", aiModels: [{ id: "gemini-3.8-flash", label: "Flash 3.8" }] });
+    expect(screen.queryByRole("combobox", { name: /model/i })).not.toBeInTheDocument();
+    expect(screen.queryByText(/flash 3\.8/i)).not.toBeInTheDocument();
   });
 });
 

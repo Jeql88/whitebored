@@ -30,7 +30,6 @@ import {
   getScope,
   saveScope,
   transcribeBoard,
-  getAiModels,
 } from "../../api/whiteboard";
 import { useTheme } from "../../theme/ThemeContext";
 import { getColorForName } from "../../utils/userColor";
@@ -91,14 +90,6 @@ export default function WhiteboardEditor() {
 
   // Which tool the single sidebar is showing, and the state each one reads.
   const [studioTab, setStudioTab] = useState("chat");
-  const [aiModels, setAiModels] = useState([]);
-  const [aiModel, setAiModel] = useState(() => {
-    try {
-      return localStorage.getItem("whitebored:aiModel") || "";
-    } catch {
-      return "";
-    }
-  });
   const [factCheckFlags, setFactCheckFlags] = useState([]);
   const [coverageReport, setCoverageReport] = useState(null);
   const [scope, setScope] = useState({
@@ -580,13 +571,12 @@ export default function WhiteboardEditor() {
       socketRef.current?.emit("aiChatAction", {
         boardId: whiteboardId,
         action,
-        model: aiModel || undefined,
         read,
         elements: boardElements(),
       });
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [whiteboardId, aiModel]
+    [whiteboardId]
   );
 
   const startAiJob = useCallback(
@@ -640,12 +630,11 @@ export default function WhiteboardEditor() {
         boardId: whiteboardId,
         decision,
         corrections,
-        model: aiModel || undefined,
         elements: boardElements(),
       });
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [whiteboardId, aiModel]
+    [whiteboardId]
   );
 
   const continueAfterReadRef = useRef(continueAfterRead);
@@ -677,12 +666,11 @@ export default function WhiteboardEditor() {
       s.emit("aiChatMessage", {
         boardId: whiteboardId,
         text,
-        model: aiModel || undefined,
         readFailed,
         elements: boardElements(),
       });
     },
-    [whiteboardId, aiModel]
+    [whiteboardId]
   );
 
   // A read failure the user can act on. The AI quota is the one cause they can do
@@ -724,7 +712,6 @@ export default function WhiteboardEditor() {
     // The elements let the server stamp the reading with the board's version, which
     // is how a later job knows whether the board changed since this read.
     const result = await transcribeBoard(whiteboardId, crops, {
-      model: aiModel,
       elements: els.filter((el) => !el.isDeleted),
     });
     if (result?.error) {
@@ -738,7 +725,7 @@ export default function WhiteboardEditor() {
       showToast(readFailureMessage(result.readFailure));
     }
     return result.artifact;
-  }, [whiteboardId, aiModel]);
+  }, [whiteboardId]);
   // sendAiChat is declared above this and needs to call it.
   const readBoardRef = useRef(readBoard);
   readBoardRef.current = readBoard;
@@ -1014,21 +1001,13 @@ export default function WhiteboardEditor() {
     [coverageReport]
   );
 
-  // Offer whatever models this deployment supports. Loaded from the server so the
-  // picker cannot list something the backend would reject.
+  // Users no longer pick a model (slice 31). Forget a choice saved by an older
+  // version, so nothing stale lingers in the browser.
   useEffect(() => {
-    if (isGuest) return;
-    getAiModels()
-      .then(setAiModels)
-      .catch(() => {});
-  }, [isGuest]);
-
-  const chooseAiModel = useCallback((id) => {
-    setAiModel(id);
     try {
-      localStorage.setItem("whitebored:aiModel", id);
+      localStorage.removeItem("whitebored:aiModel");
     } catch {
-      // A browser blocking storage is not a reason to refuse the change.
+      // Storage being blocked means there is nothing saved to clear.
     }
   }, []);
 
@@ -1280,9 +1259,6 @@ export default function WhiteboardEditor() {
             activeTab={studioTab}
             onTabChange={setStudioTab}
             onClose={() => setOpenPanel(null)}
-            aiModels={aiModels}
-            aiModel={aiModel}
-            onAiModelChange={chooseAiModel}
             notesLines={notesLines}
             onHighlight={highlightSources}
             messages={aiChat}

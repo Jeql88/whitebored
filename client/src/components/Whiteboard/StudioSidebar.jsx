@@ -35,9 +35,6 @@ export default function StudioSidebar({
   onTabChange,
   onClose,
   variant = "docked",
-  aiModels = [],
-  aiModel = "",
-  onAiModelChange,
   onHighlight,
   messages,
   chatPending,
@@ -157,32 +154,6 @@ export default function StudioSidebar({
       >
         {activeTab === "chat" && (
           <>
-            {/* The same picker as the notes tab: chat is now where notes and
-                flashcards are requested too, so the model choice belongs here as
-                much as there. One stored preference drives both. */}
-            {aiModels.length > 0 && (
-              <div className="border-b border-[var(--surface-border)] p-3">
-                <label className="block">
-                  <span className="sr-only">AI model</span>
-                  <select
-                    aria-label="AI model for chat"
-                    value={aiModel}
-                    onChange={(e) => onAiModelChange?.(e.target.value)}
-                    disabled={chatPending}
-                    className="w-full rounded-lg border border-[var(--surface-border)] bg-[var(--surface-bg)] px-2 py-1 text-[11px] text-[var(--surface-text)] disabled:opacity-50"
-                  >
-                    <option value="">Auto — fastest available</option>
-                    {aiModels.map((m) => (
-                      <option key={m.id} value={m.id}>
-                        {m.label}
-                        {m.note ? ` — ${m.note}` : ""}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              </div>
-            )}
-
           <ChatPanel
             variant="embedded"
             messages={messages}
@@ -248,9 +219,6 @@ StudioSidebar.propTypes = {
   onTabChange: PropTypes.func,
   onClose: PropTypes.func,
   variant: PropTypes.oneOf(["docked", "sheet"]),
-  aiModels: PropTypes.array,
-  aiModel: PropTypes.string,
-  onAiModelChange: PropTypes.func,
   onHighlight: PropTypes.func,
   messages: PropTypes.array,
   chatPending: PropTypes.bool,

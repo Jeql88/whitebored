@@ -61,7 +61,7 @@ function isQuotaExhausted(err) {
   return Boolean(err && err.quotaExhausted);
 }
 
-function createGemini({ client, clock = realClock, backoff, perUser, daily } = {}) {
+function createGemini({ client, clock = realClock, backoff, perUser, daily, recordUsage } = {}) {
   if (!client || typeof client.generate !== "function") {
     throw new Error("createGemini: a client with generate(request) is required");
   }
@@ -154,19 +154,55 @@ function createGemini({ client, clock = realClock, backoff, perUser, daily } = {
   // and each has its own free-tier allowance. Anything else (a 400 for a bad image,
   // say) would fail identically everywhere, so it propagates immediately rather
   // than burning four more models to learn the same thing.
+  // One usage record per call (overhaul slice 31): which job, which model answered,
+  // which prompt and version, and how it ended. Recording is best-effort — a failed
+  // write must never fail the call it describes.
+  function noteUsage(request, { model = null, outcome, fellBack = false }) {
+    if (typeof recordUsage !== "function") return;
+    try {
+      const pending = recordUsage({
+        job: request?.job || null,
+        model,
+        prompt: request?.prompt?.name || null,
+        promptVersion: request?.prompt?.version ?? null,
+        outcome,
+        fellBack,
+        userId: request?.userId ?? null,
+        at: new Date(clock.now()),
+      });
+      if (pending && typeof pending.catch === "function") pending.catch(() => {});
+    } catch {
+      /* a usage record is never worth a failed call */
+    }
+  }
+
+  function outcomeOf(err) {
+    if (isQuotaExhausted(err)) return "limit";
+    if (isCapacityError(err)) return "busy";
+    return "error";
+  }
+
   async function run(request) {
-    const order = orderFor(request?.job, request?.model);
+    // The server picks the model: a model named in the request is ignored
+    // (slice 31), so only the job's fallback order applies.
+    const order = orderFor(request?.job);
     let lastErr = null;
+    let tried = null;
 
     for (const model of order) {
+      tried = model;
       try {
         const response = await callWithBackoff({ ...request, model });
         recordDailySpend(request && request.userId);
+        noteUsage(request, { model, outcome: "ok", fellBack: model !== order[0] });
         // Report which model actually answered: with fallback in play the caller
         // can no longer assume it was the one it asked for.
-        return { status: "ok", response, model };
+        return { status: "ok", response, model, prompt: request?.prompt || null };
       } catch (err) {
-        if (!isCapacityError(err)) throw err;
+        if (!isCapacityError(err)) {
+          noteUsage(request, { model, outcome: outcomeOf(err), fellBack: model !== order[0] });
+          throw err;
+        }
         lastErr = err;
         console.warn(`[gemini] ${model} unavailable (${err.status || "?"}), trying next`);
       }
@@ -174,7 +210,9 @@ function createGemini({ client, clock = realClock, backoff, perUser, daily } = {
 
     // Every model was rated-limited or congested. Surface the last real error so
     // the caller can tell "out of quota" from "the request was wrong".
-    throw lastErr || new Error("No Gemini model was available");
+    const err = lastErr || new Error("No Gemini model was available");
+    noteUsage(request, { model: tried, outcome: outcomeOf(err), fellBack: true });
+    throw err;
   }
 
   // Embeddings share the client seam and the same 429 backoff, but are a distinct
@@ -249,6 +287,7 @@ function createGemini({ client, clock = realClock, backoff, perUser, daily } = {
       err.status = 429;
       err.quotaExhausted = true;
       err.budgetedLocally = true;
+      noteUsage(request, { outcome: "limit" });
       throw err;
     }
 
@@ -278,7 +317,14 @@ function createGemini({ client, clock = realClock, backoff, perUser, daily } = {
     if (typeof client.embed !== "function") {
       throw new Error("gemini.embed: the injected client does not support embeddings");
     }
-    return embedWithBackoff(request);
+    try {
+      const result = await embedWithBackoff(request);
+      noteUsage({ ...request, job: "embed" }, { model: result?.model || null, outcome: "ok" });
+      return result;
+    } catch (err) {
+      noteUsage({ ...request, job: "embed" }, { outcome: outcomeOf(err) });
+      throw err;
+    }
   }
 
   const api = { generate };
@@ -291,6 +337,21 @@ function createGemini({ client, clock = realClock, backoff, perUser, daily } = {
 // degrade gracefully rather
 // than crashing the server at boot. Lazily requires the real client so the test
 // path never loads the SDK.
+// Production usage records go to the aiUsage collection. Looked up per call, since
+// the module can be built before the database has connected; before that, a call
+// simply goes unrecorded.
+function recordToDb(entry) {
+  let collection;
+  try {
+    collection = require("../db").getCollections().aiUsage;
+  } catch {
+    return undefined;
+  }
+  if (!collection) return undefined;
+  const { createUsageStore } = require("./usage");
+  return createUsageStore({ collection }).record(entry);
+}
+
 function createGeminiFromConfig(config, opts = {}) {
   if (!config.GEMINI_API_KEY) return null;
   const { createRealClient } = require("./realClient");
@@ -303,7 +364,7 @@ function createGeminiFromConfig(config, opts = {}) {
   // quota and the last calls of the day are refused with a clear message instead
   // of failing mid-pipeline on a 429.
   const dailyMax = Number(config.GEMINI_DAILY_BUDGET) || 0;
-  return createGemini({ client, daily: { max: dailyMax }, ...opts });
+  return createGemini({ client, daily: { max: dailyMax }, recordUsage: recordToDb, ...opts });
 }
 
 module.exports = { createGemini, createGeminiFromConfig };

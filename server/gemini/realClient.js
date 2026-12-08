@@ -132,7 +132,7 @@ function createRealClient({ apiKey, model, embedModel = DEFAULT_EMBED_MODEL } = 
         // The SDK returns { embeddings: [{ values: number[] }, ...] }; unwrap to
         // plain number[][] so callers never depend on the SDK's envelope.
         const embeddings = (res?.embeddings || []).map((e) => e?.values || e);
-        return { embeddings };
+        return { embeddings, model: reqModel || embedModel };
       } catch (err) {
         throw normalizeError(err);
       }

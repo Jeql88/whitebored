@@ -179,7 +179,7 @@ function inlineDataOf(dataUrl) {
   return { mimeType: "image/png", data: dataUrl || "" };
 }
 
-function buildRequest(userId, inkCrops, model) {
+function buildRequest(userId, inkCrops) {
   const parts = [];
   for (const crop of inkCrops) {
     parts.push({ text: `cropId: ${crop.cropId}` });
@@ -187,7 +187,7 @@ function buildRequest(userId, inkCrops, model) {
   }
   // The reply shape is pinned by the prompt's responseSchema: an ARRAY of per-crop
   // readings, which parseBatch indexes back by cropId.
-  return requestFor("board.read", { userId, model, parts });
+  return requestFor("board.read", { userId, parts });
 }
 
 // A crop's identity for caching: the ink itself, not its id. A cropId is derived
@@ -222,7 +222,7 @@ function createRecognizer({ gemini, userId: defaultUserId } = {}) {
     throw new Error("createRecognizer: a central Gemini module is required");
   }
 
-  async function recognize(crops = [], { userId = defaultUserId, previous = null, model } = {}) {
+  async function recognize(crops = [], { userId = defaultUserId, previous = null } = {}) {
     if (!Array.isArray(crops) || crops.length === 0) return [];
 
     const textCrops = crops.filter((c) => c.kind === "text");
@@ -293,7 +293,7 @@ function createRecognizer({ gemini, userId: defaultUserId } = {}) {
         const results = await Promise.all(
           chunks.map(async (chunk) => {
             try {
-              return parseBatch(await textOf(await gemini.generate(buildRequest(userId, chunk, model))));
+              return parseBatch(await textOf(await gemini.generate(buildRequest(userId, chunk))));
             } catch (err) {
               // One bad chunk must not lose the rest of the board.
               console.error("[recognize] chunk failed:", err.message);

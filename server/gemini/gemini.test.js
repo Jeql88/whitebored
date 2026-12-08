@@ -4,6 +4,7 @@ const { test } = require("node:test");
 const assert = require("node:assert/strict");
 
 const { createGemini } = require("./index");
+const { READ_ORDER, WRITE_ORDER } = require("./models");
 const { createGeminiStub, createFakeClock } = require("./testHarness");
 
 test("passes the request through to the injected client and returns its response", async () => {
@@ -257,20 +258,92 @@ test("a congested model falls through to the next instead of failing the request
   assert.notEqual(stub.calls[0].model, stub.calls[1].model);
 });
 
-test("a preferred model is tried first, and a bad preference is ignored", async () => {
+test("a model named in the request is ignored: the server picks (slice 31)", async () => {
   const stub = createGeminiStub();
   stub.enqueue({ text: "ok" });
   const gemini = createGemini({ client: stub, clock: createFakeClock() });
 
-  await gemini.generate({ userId: "u1", job: "read", model: "gemini-3.8-flash" });
-  assert.equal(stub.calls[0].model, "gemini-3.8-flash");
+  await gemini.generate({ userId: "u1", job: "read", model: "gemini-3.6-flash" });
 
-  // An unknown id must not reach the API — it would 404 on every crop.
-  const stub2 = createGeminiStub();
-  stub2.enqueue({ text: "ok" });
-  await createGemini({ client: stub2, clock: createFakeClock() })
-    .generate({ userId: "u1", job: "read", model: "not-a-real-model" });
-  assert.notEqual(stub2.calls[0].model, "not-a-real-model");
+  assert.equal(stub.calls[0].model, READ_ORDER[0], "the job's first model is used");
+});
+
+test("a result names the model that answered and the prompt that was sent (slice 31)", async () => {
+  const stub = createGeminiStub();
+  stub.enqueueError(Object.assign(new Error("high demand"), { status: 503 }));
+  stub.enqueue({ text: "ok" });
+  const gemini = createGemini({ client: stub, clock: createFakeClock() });
+
+  const result = await gemini.generate({
+    userId: "u1",
+    job: "write",
+    prompt: { name: "notes.write", version: 3 },
+  });
+
+  assert.equal(result.model, WRITE_ORDER[1], "the fallback model answered");
+  assert.deepEqual(result.prompt, { name: "notes.write", version: 3 });
+});
+
+test("every call writes a usage record: job, model, prompt, outcome and time (slice 31)", async () => {
+  const records = [];
+  const stub = createGeminiStub();
+  stub.enqueueError(Object.assign(new Error("high demand"), { status: 503 }));
+  stub.enqueue({ text: "ok" });
+  stub.enqueueError(Object.assign(new Error("bad request"), { status: 400 }));
+  const clock = createFakeClock();
+  const gemini = createGemini({ client: stub, clock, recordUsage: (r) => records.push(r) });
+
+  await gemini.generate({ userId: "u1", job: "write", prompt: { name: "chat.answer", version: 1 } });
+  await assert.rejects(gemini.generate({ userId: "u1", job: "read", prompt: { name: "board.read", version: 2 } }));
+
+  assert.equal(records.length, 2);
+  assert.deepEqual(
+    { ...records[0], at: undefined },
+    {
+      job: "write",
+      model: WRITE_ORDER[1],
+      prompt: "chat.answer",
+      promptVersion: 1,
+      outcome: "ok",
+      fellBack: true,
+      userId: "u1",
+      at: undefined,
+    }
+  );
+  assert.ok(records[0].at instanceof Date);
+  assert.equal(records[1].outcome, "error");
+  assert.equal(records[1].prompt, "board.read");
+});
+
+test("a call refused by the daily budget is recorded as over the limit", async () => {
+  const records = [];
+  const stub = createGeminiStub();
+  stub.enqueue({ text: "ok" });
+  const gemini = createGemini({
+    client: stub,
+    clock: createFakeClock(),
+    daily: { max: 1 },
+    recordUsage: (r) => records.push(r),
+  });
+
+  await gemini.generate({ userId: "u1", job: "write" });
+  await assert.rejects(gemini.generate({ userId: "u1", job: "write" }));
+
+  assert.deepEqual(records.map((r) => r.outcome), ["ok", "limit"]);
+  assert.equal(records[1].model, null, "no model was called");
+});
+
+test("a usage recorder that fails never fails the call", async () => {
+  const stub = createGeminiStub();
+  stub.enqueue({ text: "ok" });
+  const gemini = createGemini({
+    client: stub,
+    clock: createFakeClock(),
+    recordUsage: () => { throw new Error("db down"); },
+  });
+
+  const result = await gemini.generate({ userId: "u1", job: "write" });
+  assert.equal(result.status, "ok");
 });
 
 test("a request error is NOT retried across models", async () => {

@@ -83,7 +83,7 @@ function parseReply(text) {
   return out;
 }
 
-function buildRequest({ userId, question, boardText, hits, model }) {
+function buildRequest({ userId, question, boardText, hits }) {
   const boardBlock = boardText && boardText.trim() ? boardText.trim() : "(empty)";
   const docBlock =
     hits.length > 0
@@ -93,8 +93,6 @@ function buildRequest({ userId, question, boardText, hits, model }) {
       : "(no documents)";
   return requestFor("chat.answer", {
     userId,
-    // `model` honours an explicit choice by the user.
-    model,
     parts: [
       { text: `BOARD context:\n${boardBlock}` },
       { text: `DOCUMENT context:\n${docBlock}` },
@@ -127,7 +125,7 @@ function createChatResponder({ gemini, retrieve, documents } = {}) {
     return map;
   }
 
-  async function answer({ question, boardText = "", scope = {}, userId, model } = {}) {
+  async function answer({ question, boardText = "", scope = {}, userId } = {}) {
     const q = typeof question === "string" ? question.trim() : "";
     if (!q) {
       throw new Error("createChatResponder.answer: a question is required");
@@ -139,7 +137,7 @@ function createChatResponder({ gemini, retrieve, documents } = {}) {
     const hits = await retrieve(q, { ...scope, k }).catch(() => []);
 
     const result = await gemini.generate(
-      buildRequest({ userId, question: q, boardText, hits, model })
+      buildRequest({ userId, question: q, boardText, hits })
     );
     const reply = parseReply(await textOf(result));
 

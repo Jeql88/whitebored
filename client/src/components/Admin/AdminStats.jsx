@@ -68,6 +68,79 @@ export default function AdminStats() {
           ))}
         </div>
       </div>
+
+      <AiUsage usage={stats.aiUsage} />
+    </div>
+  );
+}
+
+// Which models answered AI calls this week, how often the server fell back to
+// another model, and how each prompt version fared (overhaul slice 31).
+function AiUsage({ usage }) {
+  if (!usage) return null;
+  const cell = "px-3 py-1.5 text-left";
+  const head = `${cell} text-xs font-medium text-[var(--surface-muted)]`;
+  return (
+    <div className="grid gap-4 lg:grid-cols-2">
+      <section className="rounded-card border border-[var(--surface-border)] bg-[var(--surface-card)] p-5">
+        <h3 className="mb-3 text-sm font-semibold text-[var(--surface-text)]">
+          AI calls by model — last 7 days ({usage.total})
+        </h3>
+        {usage.byModel.length === 0 ? (
+          <p className="text-sm text-[var(--surface-muted)]">No AI calls yet.</p>
+        ) : (
+          <table className="w-full text-sm text-[var(--surface-text)]">
+            <thead>
+              <tr>
+                <th className={head}>Model</th>
+                <th className={head}>Calls</th>
+                <th className={head}>As fallback</th>
+                <th className={head}>Failed</th>
+              </tr>
+            </thead>
+            <tbody>
+              {usage.byModel.map((m) => (
+                <tr key={m.model || "none"} className="border-t border-[var(--surface-border)]">
+                  <td className={cell}>{m.model || "None (refused before a call)"}</td>
+                  <td className={cell}>{m.calls}</td>
+                  <td className={cell}>{m.fellBack}</td>
+                  <td className={cell}>{m.failed}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </section>
+
+      <section className="rounded-card border border-[var(--surface-border)] bg-[var(--surface-card)] p-5">
+        <h3 className="mb-3 text-sm font-semibold text-[var(--surface-text)]">
+          AI calls by prompt version — last 7 days
+        </h3>
+        {usage.byPrompt.length === 0 ? (
+          <p className="text-sm text-[var(--surface-muted)]">No prompted calls yet.</p>
+        ) : (
+          <table className="w-full text-sm text-[var(--surface-text)]">
+            <thead>
+              <tr>
+                <th className={head}>Prompt</th>
+                <th className={head}>Version</th>
+                <th className={head}>Calls</th>
+                <th className={head}>Failed</th>
+              </tr>
+            </thead>
+            <tbody>
+              {usage.byPrompt.map((p) => (
+                <tr key={`${p.prompt}@${p.version}`} className="border-t border-[var(--surface-border)]">
+                  <td className={cell}>{p.prompt}</td>
+                  <td className={cell}>v{p.version}</td>
+                  <td className={cell}>{p.calls}</td>
+                  <td className={cell}>{p.failed}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </section>
     </div>
   );
 }

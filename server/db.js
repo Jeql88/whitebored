@@ -25,6 +25,7 @@ const collections = {
   scope: null, // one persisted study scope per board (D19)
   spaces: null, // group-study Space entity (Sketch-to-Notes, D21) — members + boards
   chatHistory: null, // one AI-chat history per (board, user) — never shared
+  aiUsage: null, // one record per AI call: model, prompt version, outcome (expires)
 };
 
 async function connectDB() {
@@ -44,6 +45,8 @@ async function connectDB() {
   collections.cards = db.collection("cards");
   collections.scope = db.collection("scope");
   collections.chatHistory = db.collection("chatHistory");
+  // One record per AI call: model, prompt version, outcome (overhaul slice 31).
+  collections.aiUsage = db.collection("aiUsage");
   // Group-study Spaces (D21). A Space has members and gathers boards that carry its id.
   collections.spaces = db.collection("spaces");
 
@@ -100,6 +103,11 @@ async function connectDB() {
   await collections.spaces.createIndex({ members: 1 });
   // Comment listing per board.
   await collections.comments.createIndex({ whiteboardId: 1, createdAt: 1 });
+  // Usage records are for recent stats only, so they expire on their own.
+  await collections.aiUsage.createIndex(
+    { at: 1 },
+    { expireAfterSeconds: require("./gemini/usage").RETENTION_DAYS * 86400 }
+  );
 
   console.log(`[db] Connected to MongoDB database "${DB_NAME}"`);
 }

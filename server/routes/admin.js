@@ -7,6 +7,7 @@ const { authMiddleware, adminMiddleware } = require("../middleware/auth");
 const { getCollections } = require("../db");
 const { getActiveBoardIds, whiteboardUsers } = require("../socket/presence");
 const { toObjectId } = require("../auth/boards");
+const { createUsageStore, summarizeUsage } = require("../gemini/usage");
 
 // Both middleware applied to every admin route via router-level use().
 const router = express.Router();
@@ -52,6 +53,12 @@ router.get("/stats", async (req, res) => {
       return { _id: date, count: dailyMap[date] || 0 };
     });
 
+    // Which models answered and how each prompt version fared, over the same week.
+    const { aiUsage } = getCollections();
+    const usage = aiUsage
+      ? summarizeUsage(await createUsageStore({ collection: aiUsage }).since(sevenDaysAgo))
+      : summarizeUsage([]);
+
     res.json({
       totalUsers,
       totalBoards,
@@ -59,6 +66,7 @@ router.get("/stats", async (req, res) => {
       newBoards,
       activeBoards: activeBoardIds.length,
       dailyBoards,
+      aiUsage: usage,
     });
   } catch (err) {
     console.error("[admin] stats error:", err);

@@ -286,7 +286,8 @@ const THINKING = { minimal: { thinkingLevel: "MINIMAL" } };
 // The Gemini request for a prompt. `parts` is the material (text and images) as
 // user content; the prompt itself goes in systemInstruction. The prompt's name and
 // version ride along for usage records; the client never sends them to the model.
-function requestFor(name, { userId, parts = [], options, model, job } = {}) {
+// There is no model here: the central module picks it from the job (slice 31).
+function requestFor(name, { userId, parts = [], options, job } = {}) {
   const entry = getPrompt(name);
   const config = { systemInstruction: systemText(entry, options) };
   if (entry.schema) {
@@ -303,7 +304,6 @@ function requestFor(name, { userId, parts = [], options, model, job } = {}) {
   };
   const chosenJob = job || entry.job;
   if (chosenJob) request.job = chosenJob;
-  if (model) request.model = model;
   return request;
 }
 

@@ -17,8 +17,8 @@ const CHIP_LABELS = { notes: "Write notes", cards: "Make flashcards" };
 //   registerChatHandlers(socket, { responder, canAccess, boardText });
 //
 // Events:
-//   in:  "aiChatMessage"   { boardId, text, elements?, model? }   typed text
-//        "aiChatAction"    { boardId, action: "notes"|"cards", elements?, model?, read? }
+//   in:  "aiChatMessage"   { boardId, text, elements? }   typed text
+//        "aiChatAction"    { boardId, action: "notes"|"cards", elements?, read? }
 //                                                  a chip — no text parsing
 //        "aiChatReview"    { boardId, decision: "confirm"|"cancel", corrections? }
 //                                                  the answer to a review card
@@ -115,7 +115,7 @@ function registerChatHandlers(socket, {
   const scopeOf = async (boardId) =>
     typeof loadScope === "function" ? loadScope(boardId).catch(() => null) : null;
 
-  const runJob = async (boardId, action, { elements, model, read } = {}) => {
+  const runJob = async (boardId, action, { elements, read } = {}) => {
     const userId = socket.user?.userId;
 
     // Notes and flashcards work from what "From" selects: the board, documents, or
@@ -148,7 +148,7 @@ function registerChatHandlers(socket, {
         return;
       }
       socket.emit("aiChatStatus", { boardId, status: "working", message: "Writing your notes…" });
-      const record = await makeNotes(boardId, { elements, model, userId, from });
+      const record = await makeNotes(boardId, { elements, userId, from });
       const lines = record?.lines || [];
       const count = lines.length;
       const fromDocs = lines.filter((l) => l?.origin === "document").length;
@@ -172,7 +172,7 @@ function registerChatHandlers(socket, {
 
     if (action === "cards" && typeof makeCards === "function") {
       socket.emit("aiChatStatus", { boardId, status: "working", message: "Making your flashcards…" });
-      const deck = await makeCards(boardId, { elements, model, userId, from });
+      const deck = await makeCards(boardId, { elements, userId, from });
       const count = deck?.cards?.length || 0;
       const fromDocs = deck?.counts?.document || 0;
       await reply(boardId, {
@@ -196,7 +196,7 @@ function registerChatHandlers(socket, {
   // A chip. It names its job outright, so nothing is parsed — a chip can never be
   // misread as a question.
   socket.on("aiChatAction", async (payload = {}) => {
-    const { boardId, action, elements, model, read } = payload;
+    const { boardId, action, elements, read } = payload;
     if (!boardId || typeof boardId !== "string") return;
     if (!(await allowedOn(boardId))) return;
     if (action !== "notes" && action !== "cards") {
@@ -205,7 +205,7 @@ function registerChatHandlers(socket, {
     }
     await save(boardId, { role: "user", text: CHIP_LABELS[action] });
     try {
-      const ran = await runJob(boardId, action, { elements, model, read: read === true });
+      const ran = await runJob(boardId, action, { elements, read: read === true });
       if (ran === false) socket.emit("aiChatError", { boardId, error: "not_configured" });
     } catch (err) {
       console.error(`[aichat] ${action} failed:`, err.message);
@@ -237,7 +237,7 @@ function registerChatHandlers(socket, {
   // (never a whole artifact from the browser, which could be stale) and writes
   // notes; cancel ends the job with nothing written.
   socket.on("aiChatReview", async (payload = {}) => {
-    const { boardId, decision, corrections, elements, model } = payload;
+    const { boardId, decision, corrections, elements } = payload;
     if (!boardId || typeof boardId !== "string") return;
     if (!(await allowedOn(boardId))) return;
 
@@ -258,7 +258,7 @@ function registerChatHandlers(socket, {
       }
       const corrected = applyCorrections(reading, Array.isArray(corrections) ? corrections : []);
       await saveReading(boardId, corrected);
-      await runJob(boardId, "notes", { elements, model, read: true });
+      await runJob(boardId, "notes", { elements, read: true });
     } catch (err) {
       console.error("[aichat] review failed:", err.message);
       socket.emit("aiChatError", { boardId, error: "review_failed" });
@@ -266,7 +266,7 @@ function registerChatHandlers(socket, {
   });
 
   socket.on("aiChatMessage", async (payload = {}) => {
-    const { boardId, text, elements, model, readFailed } = payload;
+    const { boardId, text, elements, readFailed } = payload;
     if (!boardId || typeof boardId !== "string") return;
     const question = typeof text === "string" ? text.trim() : "";
     if (!question) return; // empty question — nothing to ask, no model call
@@ -292,7 +292,7 @@ function registerChatHandlers(socket, {
       if (action === "read") {
         socket.emit("aiChatStatus", { boardId, status: "reading", message: "Reading your board…" });
         const fresh = typeof forceRead === "function"
-          ? await forceRead(boardId, { elements, model, readFailed: readFailed === true, userId: socket.user?.userId }).catch((e) => ({ error: e }))
+          ? await forceRead(boardId, { elements, readFailed: readFailed === true, userId: socket.user?.userId }).catch((e) => ({ error: e }))
           : null;
         const words = fresh?.error
           ? null
@@ -345,7 +345,7 @@ function registerChatHandlers(socket, {
       // Acting on the board is a different job from answering about it. Without a
       // maker wired, fall through and answer — the one thing chat can always do.
       if ((action === "notes" || action === "cards")
-          && (await runJob(boardId, action, { elements, model })) !== false) {
+          && (await runJob(boardId, action, { elements })) !== false) {
         return;
       }
 
@@ -375,9 +375,6 @@ function registerChatHandlers(socket, {
         boardText: board || "",
         scope: docIds === null ? { boardId } : { boardId, docIds },
         userId: socket.user?.userId,
-        // The model the user picked, if any — chat honours the same choice the
-        // rest of the app does rather than always taking the server default.
-        model,
       });
       await reply(boardId, message);
     } catch (err) {

@@ -83,13 +83,10 @@ function isCapacityError(err) {
   return /RESOURCE_EXHAUSTED|UNAVAILABLE|high demand|quota/i.test(message);
 }
 
-// The order to try for a job, with the user's choice (if any) promoted to the
-// front. An unknown id is ignored rather than trusted — it would 404 on every
-// crop and look like a broken read.
-function orderFor(job, preferred) {
-  const base = job === "write" ? WRITE_ORDER : READ_ORDER;
-  if (!preferred || !BY_ID.has(preferred)) return [...base];
-  return [preferred, ...base.filter((id) => id !== preferred)];
+// The order to try for a job. The server alone picks the model (slice 31): users
+// no longer choose, so there is no preference to promote.
+function orderFor(job) {
+  return [...(job === "write" ? WRITE_ORDER : READ_ORDER)];
 }
 
 module.exports = { MODELS, BY_ID, READ_ORDER, WRITE_ORDER, orderFor, isCapacityError };
