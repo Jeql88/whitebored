@@ -17,6 +17,8 @@ function summarize(message = {}) {
     text: String(message.text || ""),
   };
   if (message.source) out.source = message.source;
+  if (message.stopped) out.stopped = true;
+  if (message.interrupted) out.interrupted = true;
   const a = message.artifact;
   if (a && a.kind) {
     const count =

@@ -16,10 +16,12 @@ const { registerChatHandlers } = require("./socketChat");
 const { createGemini } = require("../gemini");
 const { createGeminiStub, createFakeClock } = require("../gemini/testHarness");
 
-// A Gemini reply as the module expects from the injected client: an SDK-shaped
-// object whose `.text` is the JSON the model produced.
-function modelReply(obj) {
-  return { text: JSON.stringify(obj) };
+// A chat answer as the model streams it (slice 32): prose, with a document citation
+// written as an inline [doc:<id> p.<n>] marker. One chunk; streamed tests queue
+// several with stub.enqueueStream.
+function modelReply({ answer, citation }) {
+  const marker = citation ? ` [doc:${citation.docId} p.${citation.page}]` : "";
+  return { text: `${answer}${marker}` };
 }
 
 function makeResponder(stub, { retrieve, documents } = {}) {
@@ -910,4 +912,119 @@ test("history is not served for a board the user cannot reach", async () => {
   await socket.fire("aiChatHistory", { boardId: "b1" });
 
   assert.ok(!socket.emitted.some((e) => e.event === "aiChatHistory"));
+});
+
+// --- streaming and Stop (slice 32) ---------------------------------------------------
+
+test("a cited answer is shown without its marker, and the marker becomes the citation", async () => {
+  const stub = createGeminiStub();
+  stub.enqueueStream(["Mitochondria make ATP [doc:", "doc1 p.3]", " for the cell."]);
+  const retrieve = async () => [{ docId: "doc1", boardId: "b1", page: 3, text: "Mitochondria make ATP for the cell.", score: 0.9 }];
+  const responder = makeResponder(stub, { retrieve, documents: { get: async () => ({ filename: "bio.pdf" }) } });
+
+  const shown = [];
+  const msg = await responder.answer({
+    question: "What do mitochondria do?",
+    boardText: "",
+    scope: { boardId: "b1" },
+    userId: "u1",
+    onDelta: (text) => shown.push(text),
+  });
+
+  assert.equal(msg.text, "Mitochondria make ATP for the cell.");
+  assert.equal(msg.source.bucket, "document");
+  assert.equal(msg.source.page, 3);
+  for (const text of shown) assert.ok(!text.includes("[doc"), `no marker while streaming: ${text}`);
+  assert.equal(shown.at(-1), "Mitochondria make ATP for the cell.");
+});
+
+function streamingSocket({ stopOnDelta = false } = {}) {
+  const handlers = new Map();
+  const emitted = [];
+  const socket = {
+    user: { userId: "u1" },
+    emitted,
+    on: (e, fn) => handlers.set(e, fn),
+    emit: (event, payload) => {
+      emitted.push({ event, payload });
+      // The user presses Stop as soon as the first words appear.
+      if (stopOnDelta && event === "aiChatDelta" && !socket.stopped) {
+        socket.stopped = true;
+        handlers.get("aiChatStop")?.({ boardId: payload.boardId });
+      }
+    },
+    fire: async (e, p) => {
+      const fn = handlers.get(e);
+      if (fn) await fn(p);
+    },
+  };
+  return socket;
+}
+
+test("a streamed answer emits its text in order, then the finished reply with its tag", async () => {
+  const stub = createGeminiStub();
+  stub.enqueueStream(["Approval ", "comes before ", "review."]);
+  const socket = streamingSocket();
+  registerChatHandlers(socket, {
+    responder: makeResponder(stub),
+    boardText: async () => "Approval step then review step",
+  });
+
+  await socket.fire("aiChatMessage", { boardId: "b1", text: "What is the order?" });
+
+  const deltas = socket.emitted.filter((e) => e.event === "aiChatDelta").map((e) => e.payload.text);
+  assert.deepEqual(deltas, ["Approval", "Approval comes before", "Approval comes before review."]);
+  const events = socket.emitted.map((e) => e.event).filter((e) => e === "aiChatDelta" || e === "aiChatReply");
+  assert.equal(events.at(-1), "aiChatReply", "the reply comes after every delta");
+  const reply = socket.emitted.find((e) => e.event === "aiChatReply").payload.message;
+  assert.equal(reply.text, "Approval comes before review.");
+  assert.equal(reply.source.bucket, "board");
+  assert.equal(reply.stopped, undefined);
+});
+
+test("Stop keeps the text so far, marks it stopped, and saves it to history", async () => {
+  const stub = createGeminiStub();
+  stub.enqueueStream(["Approval comes ", "before ", "review."]);
+  const history = fakeHistory();
+  const socket = streamingSocket({ stopOnDelta: true });
+  registerChatHandlers(socket, {
+    responder: makeResponder(stub),
+    boardText: async () => "Approval step then review step",
+    history,
+  });
+
+  await socket.fire("aiChatMessage", { boardId: "b1", text: "What is the order?" });
+
+  const reply = socket.emitted.find((e) => e.event === "aiChatReply").payload.message;
+  assert.equal(reply.stopped, true);
+  assert.equal(reply.text, "Approval comes");
+  const saved = await history.load("b1", "u1");
+  assert.equal(saved.at(-1).stopped, true);
+  assert.equal(saved.at(-1).text, "Approval comes");
+});
+
+test("a reply that fails part-way keeps what arrived and reports the error", async () => {
+  const stub = createGeminiStub();
+  stub.enqueueStream(["Approval comes ", "before"], { failAfter: 1, error: new Error("connection reset") });
+  const socket = streamingSocket();
+  registerChatHandlers(socket, {
+    responder: makeResponder(stub),
+    boardText: async () => "Approval step then review step",
+  });
+
+  await socket.fire("aiChatMessage", { boardId: "b1", text: "What is the order?" });
+
+  const reply = socket.emitted.find((e) => e.event === "aiChatReply").payload.message;
+  assert.equal(reply.text, "Approval comes");
+  assert.equal(reply.interrupted, true);
+  assert.ok(socket.emitted.some((e) => e.event === "aiChatError"));
+});
+
+test("Stop for a board with nothing streaming does nothing", async () => {
+  const socket = streamingSocket();
+  registerChatHandlers(socket, { responder: stubResponder });
+
+  await socket.fire("aiChatStop", { boardId: "b1" });
+
+  assert.deepEqual(socket.emitted, []);
 });

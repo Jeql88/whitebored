@@ -1,5 +1,7 @@
 "use strict";
 
+const { abortError } = require("./abort");
+
 // The real Gemini client that plugs into the central module's injectable seam.
 //
 // It is the *only* place the @google/genai SDK is touched; everything else in the
@@ -89,6 +91,16 @@ function normalizeError(err) {
 // Free-tier embedding model. Distinct from the generation model; overridable via
 // config (GEMINI_EMBED_MODEL) at the wiring seam, defaulted here so the embed path
 // works out of the box.
+// A streamed request fails in two extra ways: it is stopped (the SDK rejects with a
+// DOMException named "AbortError", or an error wrapping one), or it fails like any
+// other call. Both normalise to the shapes the stub produces: the shared abort
+// error (./abort.js), or normalizeError's.
+function normalizeStreamError(err, signal) {
+  const name = err?.name || err?.cause?.name;
+  if (signal?.aborted || name === "AbortError") return abortError();
+  return normalizeError(err);
+}
+
 const DEFAULT_EMBED_MODEL = "gemini-embedding-001";
 
 function createRealClient({ apiKey, model, embedModel = DEFAULT_EMBED_MODEL } = {}) {
@@ -120,6 +132,29 @@ function createRealClient({ apiKey, model, embedModel = DEFAULT_EMBED_MODEL } = 
     // shape: { userId, texts: string[], model? }. Resolves to { embeddings: number[][] }
     // aligned to `texts` — the shape the retrieval module normalizes. A 429 is
     // normalized to the same { status: 429 } the module retries on.
+    // A streamed reply (overhaul slice 32). The abort signal rides in the SDK's
+    // request config, so Stop cancels the HTTP request itself, not just our loop.
+    async generateStream(request, { signal } = {}) {
+      const { contents, config } = request || {};
+      let chunks;
+      try {
+        chunks = await ai.models.generateContentStream({
+          model: request?.model || model,
+          contents,
+          config: { ...(config || {}), abortSignal: signal },
+        });
+      } catch (err) {
+        throw normalizeStreamError(err, signal);
+      }
+      return (async function* replies() {
+        try {
+          for await (const response of chunks) yield { text: response?.text ?? "" };
+        } catch (err) {
+          throw normalizeStreamError(err, signal);
+        }
+      })();
+    },
+
     async embed(request) {
       const { userId, texts, model: reqModel } = request || {};
       void userId; // consumed by the module's throttle; not sent to the model
@@ -143,4 +178,4 @@ function createRealClient({ apiKey, model, embedModel = DEFAULT_EMBED_MODEL } = 
 // Exported so a test can pin the faithfulness contract: a real Gemini 429 must
 // normalize to the same { status: 429, retryAfterMs? } shape the stub fakes and
 // the central module retries on.
-module.exports = { createRealClient, normalizeError, retryAfterMsFrom, isDailyQuota, DEFAULT_EMBED_MODEL };
+module.exports = { createRealClient, normalizeError, normalizeStreamError, retryAfterMsFrom, isDailyQuota, DEFAULT_EMBED_MODEL };

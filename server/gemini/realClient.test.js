@@ -9,7 +9,8 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
 
-const { normalizeError } = require("./realClient");
+const { normalizeError, normalizeStreamError } = require("./realClient");
+const { isAbort } = require("./abort");
 const { GeminiRateLimitError } = require("./testHarness");
 
 test("a 429-status SDK error normalizes to the module's rate-limit shape", () => {
@@ -78,4 +79,30 @@ test("an ordinary burst 429 is NOT marked exhausted and still retries", () => {
   );
   assert.equal(burst.status, 429);
   assert.ok(!burst.quotaExhausted, "a transient burst must still be retried");
+});
+
+// --- streaming (overhaul slice 32) -------------------------------------------------
+
+test("a stopped stream normalises to the same abort shape the stub throws", () => {
+  // What fetch (and so the SDK) rejects with when its signal is aborted.
+  const domAbort = Object.assign(new Error("This operation was aborted"), { name: "AbortError" });
+  const controller = new AbortController();
+  controller.abort();
+
+  for (const err of [domAbort, new Error("socket closed"), { cause: domAbort }]) {
+    const out = normalizeStreamError(err, controller.signal);
+    assert.equal(out.name, "AbortError");
+    assert.equal(out.aborted, true);
+    assert.ok(isAbort(out));
+  }
+  assert.equal(normalizeStreamError(domAbort, undefined).aborted, true, "even without the signal");
+});
+
+test("a stream failure that isn't a stop normalises like any other call", () => {
+  const out = normalizeStreamError({ status: 429, message: "Too Many Requests" }, new AbortController().signal);
+  assert.equal(out.status, 429);
+  assert.equal(isAbort(out), false);
+
+  const plain = new Error("boom");
+  assert.equal(normalizeStreamError(plain), plain);
 });

@@ -126,4 +126,61 @@ describe("ChatPanel", () => {
       expect.objectContaining({ text: "Approval comes before review." })
     );
   });
+
+  // Slice 32: streaming answers with Stop.
+  describe("a streaming answer", () => {
+    it("shows the text as it arrives, replacing the thinking line", () => {
+      const { rerender } = render(<ChatPanel messages={[]} pending streamingText={null} />);
+      expect(screen.getByRole("status")).toHaveTextContent("Thinking");
+
+      rerender(<ChatPanel messages={[]} pending streamingText="Approval" />);
+      expect(screen.getByTestId("streaming-reply")).toHaveTextContent("Approval");
+      expect(screen.queryByRole("status")).not.toBeInTheDocument();
+
+      rerender(<ChatPanel messages={[]} pending streamingText="Approval comes before" />);
+      expect(screen.getByTestId("streaming-reply")).toHaveTextContent("Approval comes before");
+    });
+
+    it("offers Stop only while a reply streams", () => {
+      const onStop = vi.fn();
+      const { rerender } = render(<ChatPanel messages={[]} onStop={onStop} />);
+      expect(screen.queryByRole("button", { name: "Stop" })).not.toBeInTheDocument();
+
+      rerender(<ChatPanel messages={[]} pending onStop={onStop} />);
+      expect(screen.queryByRole("button", { name: "Stop" })).not.toBeInTheDocument();
+
+      rerender(<ChatPanel messages={[]} pending streamingText="Approval" onStop={onStop} />);
+      expect(screen.getByRole("button", { name: "Stop" })).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Send" })).not.toBeInTheDocument();
+
+      rerender(<ChatPanel messages={[boardMsg()]} onStop={onStop} />);
+      expect(screen.queryByRole("button", { name: "Stop" })).not.toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Send" })).toBeInTheDocument();
+    });
+
+    it("Stop keeps the partial text and frees the input at once", async () => {
+      const user = userEvent.setup();
+      const onStop = vi.fn();
+      const onSend = vi.fn();
+      const { rerender } = render(
+        <ChatPanel messages={[]} pending streamingText="Approval comes" onStop={onStop} onSend={onSend} />
+      );
+      await user.click(screen.getByRole("button", { name: "Stop" }));
+      expect(onStop).toHaveBeenCalledTimes(1);
+
+      // The caller releases pending straight away; the partial text stays shown.
+      rerender(<ChatPanel messages={[]} streamingText="Approval comes" onStop={onStop} onSend={onSend} />);
+      expect(screen.getByTestId("streaming-reply")).toHaveTextContent("Approval comes");
+      await user.type(screen.getByPlaceholderText(/ask about your board/i), "Next question{enter}");
+      expect(onSend).toHaveBeenCalledWith("Next question");
+
+      // Then the stopped reply lands in the transcript, marked as stopped.
+      rerender(
+        <ChatPanel messages={[boardMsg({ text: "Approval comes", stopped: true })]} onStop={onStop} />
+      );
+      expect(screen.getByText("Approval comes")).toBeInTheDocument();
+      expect(screen.getByText("Stopped")).toBeInTheDocument();
+      expect(screen.queryByTestId("streaming-reply")).not.toBeInTheDocument();
+    });
+  });
 });

@@ -14,6 +14,8 @@
 // `status` is 429 and which optionally advertises a Retry-After (seconds). The
 // module's backoff logic keys off `status === 429`, so the stub must reproduce it
 // exactly or tests would pass against a lie.
+const { abortError } = require("./abort");
+
 class GeminiRateLimitError extends Error {
   constructor({ retryAfterMs } = {}) {
     super("429 Too Many Requests");
@@ -29,7 +31,16 @@ class GeminiRateLimitError extends Error {
 //   stub.enqueueError(error)          queue a thrown error (e.g. a 429)
 //   stub.enqueueRateLimit({ retryAfterMs })  shorthand for a queued 429
 //   stub.alwaysRateLimit()            every call 429s, however many are made
+//   stub.enqueueStream(chunks, { failAfter, error })
+//                                     queue a streamed reply (slice 32): the chunks
+//                                     arrive one at a time; with failAfter = n the
+//                                     stream throws `error` after n chunks (0 = a
+//                                     failure before the first chunk)
 //   stub.calls                        every request the module handed the client
+//
+// generateStream(request, { signal }) honours the abort signal the way the real
+// client does: once aborted, the stream rejects with the shared abort shape
+// (./abort.js) before its next chunk. A plain enqueue() step streams as one chunk.
 //
 // Responses are consumed FIFO. Running dry is a loud failure — a test that makes
 // more calls than it primed is a bug in the test, not a silent empty response.
@@ -79,7 +90,41 @@ function createGeminiStub() {
         );
       }
       if (step.kind === "error") throw step.value;
+      if (step.kind === "stream") return { text: step.chunks.join("") };
       return step.value;
+    },
+
+    enqueueStream(chunks, { failAfter, error } = {}) {
+      script.push({ kind: "stream", chunks: [...chunks], failAfter, error });
+      return this;
+    },
+
+    async generateStream(request, { signal } = {}) {
+      calls.push(request);
+      if (alwaysError) throw alwaysError;
+      if (signal?.aborted) throw abortError();
+      const step = script.shift();
+      if (!step) {
+        throw new Error(
+          `GeminiStub: client called ${calls.length} time(s) but only ` +
+            `${calls.length - 1} response(s) were enqueued`
+        );
+      }
+      if (step.kind === "error") throw step.value;
+      const chunks =
+        step.kind === "stream"
+          ? step.chunks
+          : [typeof step.value === "string" ? step.value : step.value?.text ?? ""];
+      return (async function* replies() {
+        for (let i = 0; i <= chunks.length; i += 1) {
+          // Yield to the event loop between chunks, so a Stop sent while a reply
+          // streams lands before the next chunk, as it would over the network.
+          await new Promise((resolve) => setImmediate(resolve));
+          if (signal?.aborted) throw abortError();
+          if (step.failAfter === i) throw step.error;
+          if (i < chunks.length) yield { text: chunks[i] };
+        }
+      })();
     },
   };
 

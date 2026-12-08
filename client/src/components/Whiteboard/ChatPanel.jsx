@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import PropTypes from "prop-types";
 import TranscriptionReview from "./TranscriptionReview";
-import { Send, Plus, NotebookPen, Layers, GraduationCap, ArrowRight } from "lucide-react";
+import { Send, Square, Plus, NotebookPen, Layers, GraduationCap, ArrowRight } from "lucide-react";
 
 // The AI "Chat" tab (slice #13, D10/D11) — a NEW panel, distinct from the human
 // "Room" chat (that stays the floating box, renamed). It answers questions about the
@@ -29,6 +29,9 @@ import { Send, Plus, NotebookPen, Layers, GraduationCap, ArrowRight } from "luci
 //   onOpenNotes    () => void   a notes reply's "Open in Notes" action
 //   variant        "docked" | "sheet"  responsive chrome (D22)
 //   onClose        optional; sheet dismiss
+//   streamingText  string | null — the answer as it streams in (slice 32); null when
+//                  nothing is streaming. Kept after Stop until the stopped reply lands.
+//   onStop         () => void — stop the answer streaming now
 
 // The chips. Each names its job outright, so tapping one is never parsed as a
 // question. Practise is not an AI job — it opens the study page — but it is still
@@ -86,9 +89,13 @@ export default function ChatPanel({
   onReviewConfirm,
   onReviewCancel,
   onClear,
+  streamingText = null,
+  onStop,
 }) {
   const chipHandlers = { onNotes, onFlashcards, onPractise };
   const busy = Boolean(job) || pending;
+  // Stop belongs to a reply that is streaming, and only while it still is.
+  const streaming = pending && typeof streamingText === "string";
   const [input, setInput] = useState("");
   const endRef = useRef(null);
   const isSheet = variant === "sheet";
@@ -99,7 +106,7 @@ export default function ChatPanel({
   useEffect(() => {
     // Guard the call itself, not just the ref — jsdom (tests) has no scrollIntoView.
     endRef.current?.scrollIntoView?.({ behavior: "smooth" });
-  }, [messages, pending]);
+  }, [messages, pending, streamingText]);
 
   const send = (e) => {
     e.preventDefault();
@@ -168,6 +175,11 @@ export default function ChatPanel({
                 }`}
               >
                 <span className="whitespace-pre-wrap">{msg.text}</span>
+                {!isUser && (msg.stopped || msg.interrupted) && (
+                  <span className="mt-1 block text-[10px] italic text-[var(--surface-muted)]">
+                    {msg.stopped ? "Stopped" : "Cut short"}
+                  </span>
+                )}
                 {/* Notes have one home, the Notes tab: a reply that wrote them is a
                     summary and a way there, never a second copy of the document. */}
                 {/* A review restored from history has no words left to answer. */}
@@ -207,10 +219,22 @@ export default function ChatPanel({
           );
         })}
 
-        {pending && (
-          <p role="status" className="text-xs text-[var(--surface-muted)]">
-            Thinking…
-          </p>
+        {streamingText ? (
+          <div className="flex justify-start">
+            <div
+              data-testid="streaming-reply"
+              aria-live="polite"
+              className="max-w-[85%] rounded-2xl bg-[var(--surface-bg)] px-3 py-2 text-sm text-[var(--surface-text)]"
+            >
+              <span className="whitespace-pre-wrap">{streamingText}</span>
+            </div>
+          </div>
+        ) : (
+          pending && (
+            <p role="status" className="text-xs text-[var(--surface-muted)]">
+              Thinking…
+            </p>
+          )
         )}
         <div ref={endRef} />
       </div>
@@ -252,13 +276,24 @@ export default function ChatPanel({
           autoComplete="off"
           className="flex-1 rounded-lg border border-[var(--surface-border)] bg-transparent px-3 py-2 text-sm text-[var(--surface-text)] outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-500/30"
         />
-        <button
-          type="submit"
-          aria-label="Send"
-          className="inline-flex items-center justify-center rounded-lg bg-brand-600 px-3 text-white hover:bg-brand-700"
-        >
-          <Send size={16} />
-        </button>
+        {streaming && onStop ? (
+          <button
+            type="button"
+            aria-label="Stop"
+            onClick={() => onStop()}
+            className="inline-flex items-center justify-center rounded-lg border border-[var(--surface-border)] px-3 text-[var(--surface-text)] hover:border-brand-500 hover:text-brand-600"
+          >
+            <Square size={14} />
+          </button>
+        ) : (
+          <button
+            type="submit"
+            aria-label="Send"
+            className="inline-flex items-center justify-center rounded-lg bg-brand-600 px-3 text-white hover:bg-brand-700"
+          >
+            <Send size={16} />
+          </button>
+        )}
       </form>
     </aside>
   );
@@ -269,6 +304,8 @@ ChatPanel.propTypes = {
     PropTypes.shape({
       role: PropTypes.oneOf(["user", "assistant"]),
       text: PropTypes.string,
+      stopped: PropTypes.bool,
+      interrupted: PropTypes.bool,
       source: PropTypes.shape({
         bucket: PropTypes.string,
         label: PropTypes.string,
@@ -292,4 +329,6 @@ ChatPanel.propTypes = {
   onReviewConfirm: PropTypes.func, // (messageIndex, corrections)
   onReviewCancel: PropTypes.func,  // (messageIndex)
   onClear: PropTypes.func,
+  streamingText: PropTypes.string,
+  onStop: PropTypes.func,
 };

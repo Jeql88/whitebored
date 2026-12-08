@@ -1,6 +1,7 @@
 "use strict";
 
 const { orderFor, isCapacityError } = require("./models");
+const { abortError, isAbort } = require("./abort");
 
 // Central Gemini module — the single choke point every AI feature calls through.
 //
@@ -255,7 +256,7 @@ function createGemini({ client, clock = realClock, backoff, perUser, daily, reco
       while (s.queue.length > 0 && tryConsume(s)) {
         const job = s.queue.shift();
         try {
-          job.resolve(await run(job.request));
+          job.resolve(await (job.stream ? runStream(job.request, job.opts) : run(job.request)));
         } catch (err) {
           job.reject(err);
         }
@@ -313,6 +314,118 @@ function createGemini({ client, clock = realClock, backoff, perUser, daily, reco
   // Public embeddings entry point. Present only when the injected client can embed,
   // so a client wired for generate-only degrades by simply not exposing embed()
   // (callers null-check, same as createGeminiFromConfig returning null).
+  // --- streaming (overhaul slice 32) ----------------------------------------------
+  //
+  //   const result = await gemini.stream(request, { signal, onText });
+  //   // { status: "ok", text, model, prompt, stopped }  or  { status: "deferred", done }
+  //
+  // onText(piece, textSoFar) is called per chunk as it arrives. A stream shares the
+  // per-user throttle and queue, 429 backoff, the daily budget and model fallback
+  // with generate(), with two rules of its own:
+  //   - Fallback happens only BEFORE the first chunk. Once text has streamed, a
+  //     failure rejects with err.partialText = what arrived, rather than restarting
+  //     the answer on another model.
+  //   - Stopping (the signal) resolves with stopped: true and the text so far. A
+  //     request stopped before any response never counts toward the daily budget.
+
+  async function callStreamWithBackoff(request, signal) {
+    let attempt = 0;
+    for (;;) {
+      try {
+        return await client.generateStream(request, { signal });
+      } catch (err) {
+        if (isAbort(err) || isQuotaExhausted(err)) throw err;
+        if (!isRateLimit(err) || attempt >= backoffCfg.maxRetries) throw err;
+        const wait = err.retryAfterMs != null ? err.retryAfterMs : backoffCfg.baseMs * 2 ** attempt;
+        attempt += 1;
+        await delay(wait);
+        if (signal?.aborted) throw abortError();
+      }
+    }
+  }
+
+  async function runStream(request, { signal, onText } = {}) {
+    const order = orderFor(request?.job);
+    const prompt = request?.prompt || null;
+    let text = "";
+    let started = false;
+    let lastErr = null;
+    let tried = null;
+
+    const stopped = (model) => {
+      noteUsage(request, { model, outcome: "stopped", fellBack: Boolean(model) && model !== order[0] });
+      return { status: "ok", text, model, prompt, stopped: true };
+    };
+    if (signal?.aborted) return stopped(null);
+
+    for (const model of order) {
+      tried = model;
+      try {
+        const chunks = await callStreamWithBackoff({ ...request, model }, signal);
+        for await (const chunk of chunks) {
+          const piece = typeof chunk === "string" ? chunk : chunk?.text ?? "";
+          if (!piece) continue;
+          if (!started) {
+            started = true;
+            // A response has arrived, so this call is spent.
+            recordDailySpend(request?.userId);
+          }
+          text += piece;
+          if (typeof onText === "function") onText(piece, text);
+        }
+        if (!started) recordDailySpend(request?.userId); // an empty but finished reply
+        noteUsage(request, { model, outcome: "ok", fellBack: model !== order[0] });
+        return { status: "ok", text, model, prompt, stopped: false };
+      } catch (err) {
+        if (isAbort(err) || signal?.aborted) return stopped(model);
+        if (started) {
+          noteUsage(request, { model, outcome: outcomeOf(err), fellBack: model !== order[0] });
+          err.partialText = text;
+          throw err;
+        }
+        if (!isCapacityError(err)) {
+          noteUsage(request, { model, outcome: outcomeOf(err), fellBack: model !== order[0] });
+          throw err;
+        }
+        lastErr = err;
+        console.warn(`[gemini] ${model} unavailable (${err.status || "?"}), trying next`);
+      }
+    }
+
+    const err = lastErr || new Error("No Gemini model was available");
+    noteUsage(request, { model: tried, outcome: outcomeOf(err), fellBack: true });
+    throw err;
+  }
+
+  async function stream(request, opts = {}) {
+    if (typeof client.generateStream !== "function") {
+      throw new Error("gemini.stream: the injected client does not support streaming");
+    }
+    const userId = request && request.userId;
+    if (overDailyBudget(userId)) {
+      const err = new Error("The daily AI budget for this key is used up. It resets at midnight.");
+      err.status = 429;
+      err.quotaExhausted = true;
+      err.budgetedLocally = true;
+      noteUsage(request, { outcome: "limit" });
+      throw err;
+    }
+
+    const s = userState(userId);
+    if (s.queue.length === 0 && tryConsume(s)) return runStream(request, opts);
+
+    // Over the per-user limit → wait in the same queue as generate(). A stream
+    // stopped while it waits never reaches the model (runStream checks first).
+    let resolve, reject;
+    const done = new Promise((res, rej) => {
+      resolve = res;
+      reject = rej;
+    });
+    s.queue.push({ request, opts, stream: true, resolve, reject });
+    scheduleDrain(s);
+    return { status: "deferred", done };
+  }
+
   async function embed(request) {
     if (typeof client.embed !== "function") {
       throw new Error("gemini.embed: the injected client does not support embeddings");
@@ -327,7 +440,7 @@ function createGemini({ client, clock = realClock, backoff, perUser, daily, reco
     }
   }
 
-  const api = { generate };
+  const api = { generate, stream };
   if (typeof client.embed === "function") api.embed = embed;
   return api;
 }

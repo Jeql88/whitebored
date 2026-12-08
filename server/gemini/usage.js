@@ -6,7 +6,7 @@
 //
 //   record ::= { job, model, prompt, promptVersion, outcome, fellBack, userId, at }
 //   outcome ::= "ok" | "busy" (every model at capacity) | "limit" (daily budget
-//               or quota used up) | "error"
+//               or quota used up) | "error" | "stopped" (the user stopped a reply)
 //
 //   const usage = createUsageStore({ collection });
 //   await usage.record(entry);
@@ -16,6 +16,9 @@
 // through a TTL index on `at` (db.js), so this never grows without bound.
 
 const RETENTION_DAYS = 30;
+
+// A stopped reply was the user's choice, not a failure.
+const FAILURES = ["busy", "limit", "error"];
 
 function createUsageStore({ collection } = {}) {
   if (!collection || typeof collection.insertOne !== "function") {
@@ -34,7 +37,7 @@ function summarizeUsage(records = []) {
   const byPrompt = new Map();
 
   for (const r of records) {
-    const failed = r.outcome !== "ok";
+    const failed = FAILURES.includes(r.outcome);
 
     const modelKey = r.model || "none";
     const m = byModel.get(modelKey) || { model: r.model || null, calls: 0, fellBack: 0, failed: 0 };

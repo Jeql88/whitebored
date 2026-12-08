@@ -78,12 +78,12 @@ test("checkReply reports problems and logs them with the prompt's name and versi
   const warn = console.warn;
   console.warn = (msg) => warnings.push(msg);
   try {
-    const problems = checkReply("chat.answer", { citation: { docId: "d1" } });
+    const problems = checkReply("scope.diff", { count: "many" });
     assert.ok(problems.length > 0);
   } finally {
     console.warn = warn;
   }
-  assert.match(warnings[0], /chat\.answer v1/);
+  assert.match(warnings[0], /scope\.diff v1/);
 });
 
 test("readList keeps the items that match and drops, and logs, the ones that don't", () => {

@@ -38,6 +38,8 @@ export default function StudioSidebar({
   onHighlight,
   messages,
   chatPending,
+  chatStreaming = null,
+  onStopChat,
   onSendChat,
   onAddToNotes,
   documents,
@@ -158,6 +160,8 @@ export default function StudioSidebar({
             variant="embedded"
             messages={messages}
             pending={chatPending}
+            streamingText={chatStreaming}
+            onStop={onStopChat}
             onSend={onSendChat}
             onAddToNotes={onAddToNotes}
             onNotes={onNotes}
@@ -222,6 +226,8 @@ StudioSidebar.propTypes = {
   onHighlight: PropTypes.func,
   messages: PropTypes.array,
   chatPending: PropTypes.bool,
+  chatStreaming: PropTypes.string,
+  onStopChat: PropTypes.func,
   onSendChat: PropTypes.func,
   onAddToNotes: PropTypes.func,
   documents: PropTypes.array,

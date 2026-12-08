@@ -111,6 +111,8 @@ export default function WhiteboardEditor() {
     return () => window.removeEventListener("resize", onResize);
   }, []);
   const [aiPending, setAiPending] = useState(false);
+  // The chat answer as it streams in (slice 32); null when nothing is streaming.
+  const [aiStreaming, setAiStreaming] = useState(null);
   // Which chip job is running ("notes" | "cards"), so its chip can show working
   // and the others hold until it ends.
   const [aiJob, setAiJob] = useState(null);
@@ -472,8 +474,13 @@ export default function WhiteboardEditor() {
     if (!socket) return;
     const onReply = ({ boardId, message }) => {
       if (boardId !== whiteboardId || !message) return;
-      setAiPending(false);
-      setAiJob(null);
+      setAiStreaming(null);
+      // A stopped reply was already released by Stop; a question asked since is
+      // still pending and must stay so.
+      if (!message.stopped) {
+        setAiPending(false);
+        setAiJob(null);
+      }
       setAiChat((prev) => [...prev, message]);
       // Notes written from chat replace what the Notes tab shows, no reload needed,
       // and are checked against any attached document: fact-check flags and
@@ -491,6 +498,7 @@ export default function WhiteboardEditor() {
     };
     const onError = ({ boardId }) => {
       if (boardId && boardId !== whiteboardId) return;
+      setAiStreaming(null);
       setAiPending(false);
       setAiJob(null);
       setAiChat((prev) => [
@@ -508,6 +516,11 @@ export default function WhiteboardEditor() {
       if (boardId !== whiteboardId) return;
       continueAfterReadRef.current?.(action);
     };
+    // The answer streaming in, markers already hidden by the server.
+    const onDelta = ({ boardId, text }) => {
+      if (boardId === whiteboardId && typeof text === "string") setAiStreaming(text);
+    };
+    socket.on("aiChatDelta", onDelta);
     socket.on("aiChatReply", onReply);
     socket.on("aiChatError", onError);
     socket.on("aiChatNeedsRead", onNeedsRead);
@@ -544,6 +557,7 @@ export default function WhiteboardEditor() {
       socket.off("aiChatHistory", onHistory);
       socket.off("aiChatCleared", onCleared);
       socket.off("aiChatScope", onScope);
+      socket.off("aiChatDelta", onDelta);
       socket.off("aiChatReply", onReply);
       socket.off("aiChatError", onError);
       socket.off("aiChatNeedsRead", onNeedsRead);
@@ -652,6 +666,7 @@ export default function WhiteboardEditor() {
       if (!s || !text?.trim()) return;
       setAiChat((prev) => [...prev, { role: "user", text }]);
       setAiPending(true);
+      setAiStreaming(null);
       const { action } = commandsModule.parseCommand(text);
       if (action === "notes" || action === "cards") setAiJob(action);
       // Reading the board needs the browser — ink is rasterized here, not on the
@@ -672,6 +687,14 @@ export default function WhiteboardEditor() {
     },
     [whiteboardId]
   );
+
+  // Stop (slice 32): the server aborts the answer and sends what arrived as a reply
+  // marked stopped. The input is free again at once; the partial text stays shown
+  // until that reply replaces it.
+  const stopAiChat = useCallback(() => {
+    socketRef.current?.emit("aiChatStop", { boardId: whiteboardId });
+    setAiPending(false);
+  }, [whiteboardId]);
 
   // A read failure the user can act on. The AI quota is the one cause they can do
   // something about (wait, or upgrade the key), and it is invisible unless named:
@@ -1263,6 +1286,8 @@ export default function WhiteboardEditor() {
             onHighlight={highlightSources}
             messages={aiChat}
             chatPending={aiPending}
+            chatStreaming={aiStreaming}
+            onStopChat={stopAiChat}
             onSendChat={sendAiChat}
             aiJob={aiJob}
             onNotes={() => startAiJob("notes", "Write notes")}

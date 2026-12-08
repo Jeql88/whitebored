@@ -93,26 +93,17 @@ const list = (properties, required = []) => ({
 const ENTRIES = [
   {
     name: "chat.answer",
-    version: 1,
+    // v2 (slice 32): streamed prose with inline citation markers instead of JSON.
+    version: 2,
     job: "write",
     system:
       "You are the study assistant for a whiteboard. Answer the user's question using " +
       "the BOARD context and the DOCUMENT context in their message when they are " +
-      "relevant. If a fact comes from a document chunk, cite it with that chunk's " +
-      "docId and page. If the answer is in NEITHER the board nor the documents, you " +
-      "MUST set notInMaterial to true and answer from general knowledge — never " +
-      "pretend an unsupported fact came from the material. Return ONLY JSON: " +
-      '{ "answer": string, "citation"?: { "docId": string, "page": number }, ' +
-      '"notInMaterial"?: boolean }.',
-    schema: {
-      type: "object",
-      properties: {
-        answer: str,
-        citation: { type: "object", properties: { docId: str, page: num }, required: ["docId", "page"] },
-        notInMaterial: bool,
-      },
-      required: ["answer"],
-    },
+      "relevant. Each document chunk is tagged [doc:<docId> p.<page>]. When a sentence " +
+      "uses a fact from a chunk, write that chunk's tag, exactly as given, right after " +
+      "the sentence — never invent a tag. If neither the board nor the documents answer " +
+      "the question, answer from general knowledge and say briefly that it isn't in " +
+      "their material. Reply in plain prose: short paragraphs, no JSON, no headings.",
   },
   {
     name: "notes.write",

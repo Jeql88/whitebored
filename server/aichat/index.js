@@ -5,13 +5,18 @@
 // answer with a provenance-derived, locally-verified source tag.
 //
 //   const responder = createChatResponder({ gemini, retrieve, documents });
-//   const message = await responder.answer({ question, boardText, scope, userId });
+//   const message = await responder.answer({ question, boardText, scope, userId,
+//                                            signal, onDelta, onWaiting });
 //
 // PUBLIC INTERFACE
-//   answer({ question, boardText, scope, userId }) -> assistant message:
+//   answer({ question, boardText, scope, userId, signal?, onDelta?, onWaiting? })
+//     The answer STREAMS (overhaul slice 32): onDelta(textSoFar) is called as the
+//     prose arrives, citation markers already hidden; onWaiting() when the call has
+//     to wait its turn in the per-user queue; `signal` stops it. Resolves to:
 //     {
 //       role: "assistant",
-//       text,                       // the model's answer prose
+//       text,                       // the answer prose, markers removed
+//       stopped?: true,             // the user stopped it; text is what arrived
 //       source: {                   // the provenance tag (see provenance.js)
 //         bucket,                   // "board" | "document" | "general"
 //         label,                    // "from your board" | "from [doc], p.N" | "general knowledge"
@@ -39,56 +44,18 @@ const { classifyProvenance } = require("./provenance");
 // an answer or a citation without flooding the window (mirrors retrieval's top-k).
 const DEFAULT_CONTEXT_K = 6;
 
-// The grounding fence (§7 / D11). The model is told the two context buckets, is
-// REQUIRED to cite a document by { docId, page } when it uses one, and is EXPLICITLY
-// allowed to disclaim the material and answer from general knowledge. The wording is
-// server-side grounding and is never asserted in tests (tests assert on the RESULT);
-// what matters is the JSON contract the parser reads back.
-const { requestFor, checkReply } = require("../prompts");
-
-// The answering prompt is "chat.answer" in the prompts module.
-
-async function textOf(result) {
-  const settled = result.status === "deferred" ? await result.done : result;
-  const response = settled.response;
-  return typeof response === "string" ? response : response?.text ?? "";
-}
-
-// Parse the model reply into { answer, citation?, notInMaterial? }. A malformed reply
-// must not crash the chat — it degrades to an empty answer classified as general
-// knowledge (degrade on the foreseen), never a thrown error at the user.
-function parseReply(text) {
-  let obj;
-  try {
-    obj = JSON.parse(text);
-  } catch {
-    checkReply("chat.answer", undefined);
-    return { answer: "" };
-  }
-  // Checked against the schema and logged when it fails; what is usable is still
-  // read below, so a slip in an optional field never costs the whole answer.
-  checkReply("chat.answer", obj);
-  if (!obj || typeof obj !== "object") return { answer: "" };
-  const answer = typeof obj.answer === "string" ? obj.answer.trim() : "";
-  const out = { answer };
-  if (obj.notInMaterial === true) out.notInMaterial = true;
-  if (
-    obj.citation &&
-    typeof obj.citation === "object" &&
-    obj.citation.docId != null &&
-    obj.citation.page != null
-  ) {
-    out.citation = { docId: obj.citation.docId, page: obj.citation.page };
-  }
-  return out;
-}
+// The answering prompt is "chat.answer" in the prompts module. The answer is prose,
+// with a document citation written inline as [doc:<docId> p.<page>] (markers.js);
+// "not in your material" is decided by the local provenance check, never the model.
+const { requestFor } = require("../prompts");
+const { parseMarkers, visibleText } = require("./markers");
 
 function buildRequest({ userId, question, boardText, hits }) {
   const boardBlock = boardText && boardText.trim() ? boardText.trim() : "(empty)";
   const docBlock =
     hits.length > 0
       ? hits
-          .map((h) => `[docId:${h.docId} page:${h.page}] ${h.text}`)
+          .map((h) => `[doc:${h.docId} p.${h.page}] ${h.text}`)
           .join("\n")
       : "(no documents)";
   return requestFor("chat.answer", {
@@ -125,7 +92,16 @@ function createChatResponder({ gemini, retrieve, documents } = {}) {
     return map;
   }
 
-  async function answer({ question, boardText = "", scope = {}, userId } = {}) {
+  // The finished message for some answer text: markers lifted into a citation,
+  // then the provenance check decides the tag.
+  async function messageFor(raw, { boardText, hits }) {
+    const { text, citation } = parseMarkers(raw);
+    const docMeta = await documentMetaFor(hits);
+    const source = classifyProvenance({ answer: text, citation, boardText, hits, documents: docMeta });
+    return { role: "assistant", text, source };
+  }
+
+  async function answer({ question, boardText = "", scope = {}, userId, signal, onDelta, onWaiting } = {}) {
     const q = typeof question === "string" ? question.trim() : "";
     if (!q) {
       throw new Error("createChatResponder.answer: a question is required");
@@ -136,22 +112,32 @@ function createChatResponder({ gemini, retrieve, documents } = {}) {
     const k = Number.isFinite(scope.k) ? scope.k : DEFAULT_CONTEXT_K;
     const hits = await retrieve(q, { ...scope, k }).catch(() => []);
 
-    const result = await gemini.generate(
-      buildRequest({ userId, question: q, boardText, hits })
-    );
-    const reply = parseReply(await textOf(result));
+    let shown = "";
+    const onText = (_piece, soFar) => {
+      const visible = visibleText(soFar);
+      if (visible === shown) return;
+      shown = visible;
+      if (typeof onDelta === "function") onDelta(visible);
+    };
 
-    const docMeta = await documentMetaFor(hits);
-    const source = classifyProvenance({
-      answer: reply.answer,
-      citation: reply.citation,
-      notInMaterial: reply.notInMaterial,
-      boardText,
-      hits,
-      documents: docMeta,
-    });
+    let result;
+    try {
+      result = await gemini.stream(buildRequest({ userId, question: q, boardText, hits }), { signal, onText });
+      if (result.status === "deferred") {
+        if (typeof onWaiting === "function") onWaiting();
+        result = await result.done;
+      }
+    } catch (err) {
+      // Text already on screen is kept: the reply ends with what arrived.
+      if (typeof err?.partialText === "string" && visibleText(err.partialText)) {
+        err.partialMessage = { ...(await messageFor(err.partialText, { boardText, hits })), interrupted: true };
+      }
+      throw err;
+    }
 
-    return { role: "assistant", text: reply.answer, source };
+    const message = await messageFor(result.text, { boardText, hits });
+    if (result.stopped) message.stopped = true;
+    return message;
   }
 
   return { answer };

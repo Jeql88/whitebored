@@ -89,6 +89,9 @@ function registerChatHandlers(socket, {
     );
   };
 
+  // The answer streaming on each board, so Stop can abort it (slice 32).
+  const streams = new Map(); // boardId -> AbortController
+
   const reply = async (boardId, message) => {
     socket.emit("aiChatReply", { boardId, message });
     await save(boardId, message);
@@ -370,19 +373,49 @@ function registerChatHandlers(socket, {
           : "";
       // Answers search only the documents in scope (null = every document).
       const docIds = retrievalDocIds(await scopeOf(boardId));
-      const message = await responder.answer({
-        question,
-        boardText: board || "",
-        scope: docIds === null ? { boardId } : { boardId, docIds },
-        userId: socket.user?.userId,
-      });
+      // The answer streams (slice 32): its text goes out as it arrives, and Stop
+      // aborts the model call itself, so a cancelled answer stops spending budget.
+      const controller = new AbortController();
+      streams.get(boardId)?.abort();
+      streams.set(boardId, controller);
+      let message;
+      try {
+        message = await responder.answer({
+          question,
+          boardText: board || "",
+          scope: docIds === null ? { boardId } : { boardId, docIds },
+          userId: socket.user?.userId,
+          signal: controller.signal,
+          onDelta: (text) => socket.emit("aiChatDelta", { boardId, text }),
+          onWaiting: () =>
+            socket.emit("aiChatStatus", { boardId, status: "working", message: "Waiting for the AI…" }),
+        });
+      } finally {
+        if (streams.get(boardId) === controller) streams.delete(boardId);
+      }
       await reply(boardId, message);
     } catch (err) {
       // The central module absorbs rate limits into a working state, so a throw here
       // is a real fault — fail loud to the client rather than leaving it waiting.
+      // Whatever had already streamed is kept, so the reply ends with what arrived.
       console.error("[aichat] answer failed:", err.message);
+      if (err.partialMessage) await reply(boardId, err.partialMessage).catch(() => {});
       socket.emit("aiChatError", { boardId, error: "answer_failed" });
     }
+  });
+
+  // Stop (slice 32): abort the answer streaming for this board. Its partial text
+  // still arrives as a reply marked stopped, and is saved like any other.
+  socket.on("aiChatStop", (payload = {}) => {
+    const { boardId } = payload;
+    if (!boardId || typeof boardId !== "string") return;
+    streams.get(boardId)?.abort();
+  });
+
+  // A closed tab can't read the rest of an answer, so stop paying for it.
+  socket.on("disconnect", () => {
+    for (const controller of streams.values()) controller.abort();
+    streams.clear();
   });
 }
 
