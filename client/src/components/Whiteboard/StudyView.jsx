@@ -13,10 +13,10 @@ import MockExam from "./MockExam";
 // MockExam views; a tab switches between them. Grading flows out through onGrade(card,
 // grade) — the SAME seam both child views use — so SM-2 runs in ONE place server-side.
 //
-// Source selection (story 34, notes-only portion): this slice is notes-only. The
-// source control shows "My notes only" selected; the notes+documents two-deck story
-// (two labelled decks, never merged) arrives with the documents/scope slices, at which
-// point this control gains the other options and filters `cards` by deck.
+// Source selection (story 34, slice 46): the board's cards come in two labelled
+// decks that are never mixed: "My notes" (from the board, shown on the board) and
+// "Documents" (from document pages, each citing its page). When both have cards the
+// source control switches between them; otherwise it names the one there is.
 //
 // Props (the seam):
 //   cards          the board's card collection (controlled by the caller)
@@ -24,18 +24,32 @@ import MockExam from "./MockExam";
 //   onRevealSource (sourceElementIds, card) => void   click-to-highlight on the board
 //   onExit         optional; leave the full-screen route back to the board
 //   boardName      optional; shown in the header for context
+//   documentNames  optional { [docId]: filename }, so document cards cite by name
 
 const VIEWS = { FLASHCARDS: "flashcards", EXAM: "exam" };
 
+const DECK_LABELS = { notes: "My notes", document: "Documents" };
+const deckOf = (card) => (card?.deck === "document" ? "document" : "notes");
+
 export default function StudyView({
-  cards = [],
+  cards: allCards = [],
   onGrade,
   onRevealSource,
   onExit,
   boardName,
+  documentNames,
 }) {
   const [view, setView] = useState(VIEWS.FLASHCARDS);
   const [index, setIndex] = useState(0);
+  const [chosenDeck, setChosenDeck] = useState(null);
+
+  const decks = ["notes", "document"].filter((d) => allCards.some((c) => deckOf(c) === d));
+  const deck = decks.includes(chosenDeck) ? chosenDeck : decks[0] || "notes";
+  const cards = allCards.filter((c) => deckOf(c) === deck);
+  const pickDeck = (d) => {
+    setChosenDeck(d);
+    setIndex(0);
+  };
 
   const atEnd = index >= cards.length - 1;
 
@@ -73,15 +87,34 @@ export default function StudyView({
           />
         </div>
 
-        {/* Source selection (story 34, notes-only portion). */}
+        {/* Source selection (story 34, slice 46): two decks, never mixed. */}
         <div
           role="group"
           aria-label="Source"
-          className="text-xs text-[var(--surface-muted)]"
+          className="flex gap-1 text-xs text-[var(--surface-muted)]"
         >
-          <span className="rounded-lg border border-brand-500 bg-brand-50/40 px-3 py-1.5 font-medium text-[var(--surface-text)]">
-            My notes only
-          </span>
+          {decks.length > 1 ? (
+            decks.map((d) => (
+              <button
+                key={d}
+                type="button"
+                aria-pressed={d === deck}
+                onClick={() => pickDeck(d)}
+                className={
+                  "rounded-lg border px-3 py-1.5 font-medium " +
+                  (d === deck
+                    ? "border-brand-500 bg-brand-50/40 text-[var(--surface-text)]"
+                    : "border-[var(--surface-border)] hover:text-[var(--surface-text)]")
+                }
+              >
+                {DECK_LABELS[d]}
+              </button>
+            ))
+          ) : (
+            <span className="rounded-lg border border-brand-500 bg-brand-50/40 px-3 py-1.5 font-medium text-[var(--surface-text)]">
+              {DECK_LABELS[deck]}
+            </span>
+          )}
         </div>
       </header>
 
@@ -97,6 +130,7 @@ export default function StudyView({
                     index={Math.min(index, Math.max(0, cards.length - 1))}
                     onGrade={onGrade}
                     onRevealSource={onRevealSource}
+                    documentNames={documentNames}
                     variant="docked"
                   />
                 </div>
@@ -161,4 +195,5 @@ StudyView.propTypes = {
   onRevealSource: PropTypes.func,
   onExit: PropTypes.func,
   boardName: PropTypes.string,
+  documentNames: PropTypes.object,
 };

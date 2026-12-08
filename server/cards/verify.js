@@ -64,4 +64,22 @@ function verifyCard(card, source) {
   return checked.every((t) => haystack.has(t));
 }
 
-module.exports = { verifyCard, cardSourceText };
+// The document deck's gate (overhaul slice 46): a card must cite a page that one
+// of its source lines cites, and its answer must trace to those lines' text — the
+// same answer rule as a notes card, with a page in place of board shapes.
+function verifyDocumentCard(card, lines) {
+  if (!card || typeof card.answer !== "string" || !card.citation) return false;
+  const { docId, page } = card.citation;
+  const cited = (Array.isArray(lines) ? lines : []).filter(
+    (l) => l?.citation?.docId === docId && l.citation.page === page
+  );
+  if (cited.length === 0) return false;
+
+  const haystack = new Set(tokenize(cited.map((l) => l.text).join(" ")));
+  const terms = keyTerms({ text: card.answer });
+  const checked = terms.length > 0 ? terms : tokenize(card.answer);
+  if (checked.length === 0) return false;
+  return checked.every((t) => haystack.has(t));
+}
+
+module.exports = { verifyCard, verifyDocumentCard, cardSourceText };

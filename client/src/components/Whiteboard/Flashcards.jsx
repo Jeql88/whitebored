@@ -33,6 +33,8 @@ import PropTypes from "prop-types";
 //   onRevealSource (sourceElementIds, card) => void   click-to-highlight on the board
 //   variant        "docked" | "sheet"      responsive chrome (D22)
 //   onClose        optional; sheet dismiss
+//   documentNames  { [docId]: filename } — a document card (slice 46) cites its
+//                  page by name instead of linking to the board
 
 // The grades the study UI offers, mapped to SM-2 quality values the server's review()
 // consumes. "Again" is a lapse (grade < 3); "Good"/"Easy" are passes of rising ease.
@@ -57,6 +59,7 @@ export default function Flashcards({
   onRevealSource,
   variant = "docked",
   onClose,
+  documentNames = {},
 }) {
   const isSheet = variant === "sheet";
   // Reveal state is local, per card: flipping back to the question on card change is
@@ -116,6 +119,12 @@ export default function Flashcards({
               )}
             </div>
 
+            {card.citation?.docId && (
+              <p className="text-xs text-[var(--surface-muted)]">
+                From {documentNames[card.citation.docId] || "a document"}, p.{card.citation.page}
+              </p>
+            )}
+
             {hasSource(card) && (
               <button
                 type="button"
@@ -162,6 +171,7 @@ Flashcards.propTypes = {
       answer: PropTypes.string.isRequired,
       sourceElementIds: PropTypes.array,
       relationship: PropTypes.bool,
+      citation: PropTypes.shape({ docId: PropTypes.string, page: PropTypes.number }),
     })
   ),
   index: PropTypes.number,
@@ -169,4 +179,5 @@ Flashcards.propTypes = {
   onRevealSource: PropTypes.func,
   variant: PropTypes.oneOf(["docked", "sheet"]),
   onClose: PropTypes.func,
+  documentNames: PropTypes.object,
 };

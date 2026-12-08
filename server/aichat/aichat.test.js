@@ -625,21 +625,72 @@ test("a scope naming a document that does not exist changes nothing and lists th
   assert.match(reply.payload.message.text, /Lecture 4\.pdf/);
 });
 
-test("notes are refused, not silently written from the board, when the board is out of scope", async () => {
-  let made = false;
+test("with the board out of scope, notes are written from the documents without reading the board", async () => {
+  let asked;
+  let readChecked = false;
   const seams = scopeSeams(applyDiff(defaultScope(), { from: { board: false, docIds: ["d1"] } }));
   const socket = chatSocket();
   registerChatHandlers(socket, {
     responder: stubResponder,
     ...seams,
-    makeNotes: async () => { made = true; return { lines: [] }; },
+    needsRead: async () => { readChecked = true; return true; },
+    loadReading: async () => unsureReading(),
+    makeNotes: async (_boardId, opts) => {
+      asked = opts;
+      return { lines: [{ text: "Meiosis produces four gametes", origin: "document", citation: { docId: "d1", page: 2 } }] };
+    },
   });
 
-  await socket.fire("aiChatAction", { boardId: "b1", action: "notes" });
+  await socket.fire("aiChatAction", { boardId: "b1", action: "notes", elements: [{ id: "f0" }] });
 
-  assert.equal(made, false);
+  assert.deepEqual(asked.from, { board: false, docIds: ["d1"] });
+  assert.equal(readChecked, false, "the board is not read, so it is never stale");
+  assert.equal(socket.emitted.some((e) => e.event === "aiChatNeedsRead"), false);
   const reply = socket.emitted.find((e) => e.event === "aiChatReply");
-  assert.match(reply.payload.message.text, /Board/);
+  assert.equal(reply.payload.message.artifact.kind, "notes", "no review card for a board that wasn't read");
+  assert.match(reply.payload.message.text, /from your documents/);
+});
+
+test("notes from the board and documents say how many came from the documents", async () => {
+  const seams = scopeSeams();
+  const socket = chatSocket();
+  registerChatHandlers(socket, {
+    responder: stubResponder,
+    ...seams,
+    makeNotes: async () => ({
+      lines: [
+        { text: "Mitosis has four phases", origin: "board" },
+        { text: "Meiosis produces four gametes", origin: "document", citation: { docId: "d1", page: 2 } },
+      ],
+      documentsTruncated: true,
+    }),
+  });
+
+  await socket.fire("aiChatAction", { boardId: "b1", action: "notes", read: true });
+
+  const reply = socket.emitted.find((e) => e.event === "aiChatReply");
+  assert.match(reply.payload.message.text, /Wrote 2 notes \(1 from your documents\)/);
+  assert.match(reply.payload.message.text, /first pages/, "a cut-short document is owned up to");
+});
+
+test("flashcards follow the scope and say which deck they went to", async () => {
+  let asked;
+  const seams = scopeSeams(applyDiff(defaultScope(), { from: { board: true, docIds: ["d2"] } }));
+  const socket = chatSocket();
+  registerChatHandlers(socket, {
+    responder: stubResponder,
+    ...seams,
+    makeCards: async (_boardId, opts) => {
+      asked = opts;
+      return { cards: [{}, {}, {}], counts: { notes: 2, document: 1 } };
+    },
+  });
+
+  await socket.fire("aiChatAction", { boardId: "b1", action: "cards" });
+
+  assert.deepEqual(asked.from, { board: true, docIds: ["d2"] });
+  const reply = socket.emitted.find((e) => e.event === "aiChatReply");
+  assert.match(reply.payload.message.text, /3 flashcards \(1 from your documents\)/);
 });
 
 test("answers search only the documents in scope", async () => {

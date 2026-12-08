@@ -93,8 +93,8 @@ export function updateCollaboratorRole(id, userId, role) {
 // server/cards shape ({ id, question, answer, deck, boardId, sourceElementIds,
 // reviewState }); grading is applied server-side via SM-2 review() (never client-side).
 //
-// `deck` scopes the source (story 34): "notes" is the notes-only deck this slice ships;
-// "document" and combined decks arrive with the documents/scope slices.
+// `deck` scopes the source (story 34): "notes" is the shapes-only deck made from the
+// board; "document" is made from document pages and its cards cite { docId, page }.
 
 export async function getBoardCards(id, { deck = "notes" } = {}) {
   const params = new URLSearchParams({ deck });

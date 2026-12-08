@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import StudyView from "./StudyView";
-import { getBoardCards, gradeBoardCard } from "../../api/whiteboard";
+import { getBoardCards, getBoardDocuments, gradeBoardCard } from "../../api/whiteboard";
 
 // StudyRoute — the full-screen study ROUTE container (slice #9, D22/story 41). Mounted
 // at /whiteboard/:id/study, it is the dedicated full view for studying a board's cards
@@ -10,8 +10,9 @@ import { getBoardCards, gradeBoardCard } from "../../api/whiteboard";
 // callbacks. StudyView + MockExam + examSession hold all the tested behaviour; keeping
 // the network out of them is what makes them drivable from a test with fakes.
 //
-// Cards are read from the board's notes-only deck (story 34, notes-only portion); the
-// notes+documents two-deck story arrives with the documents/scope slices. Grading posts
+// Cards are read from both of the board's decks, notes and documents (story 34, slice
+// 46); StudyView keeps them apart. The documents list names the pages document cards
+// cite. Grading posts
 // the SM-2 quality grade back and the SERVER applies review() (scheduling never runs
 // client-side). A not-yet-served cards endpoint is a FORESEEN case — the route degrades
 // to an empty deck rather than crashing (the cards HTTP endpoint lands with the wiring
@@ -21,19 +22,27 @@ export default function StudyRoute() {
   const { id: boardId } = useParams();
   const navigate = useNavigate();
   const [cards, setCards] = useState([]);
+  const [documentNames, setDocumentNames] = useState({});
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     let alive = true;
     setLoading(true);
-    getBoardCards(boardId, { deck: "notes" })
-      .then((res) => {
+    // Each deck degrades to empty on its own, so one failing never hides the other.
+    const deck = (name) => getBoardCards(boardId, { deck: name }).then((r) => r.cards).catch(() => []);
+    Promise.all([deck("notes"), deck("document")])
+      .then(([notes, docs]) => {
         if (!alive) return;
-        setCards(res.cards);
+        setCards([...notes, ...docs]);
       })
       .finally(() => {
         if (alive) setLoading(false);
       });
+    getBoardDocuments(boardId)
+      .then((docs) => {
+        if (alive) setDocumentNames(Object.fromEntries(docs.map((d) => [d.docId, d.filename])));
+      })
+      .catch(() => {});
     return () => {
       alive = false;
     };
@@ -92,6 +101,7 @@ export default function StudyRoute() {
       onGrade={handleGrade}
       onRevealSource={handleRevealSource}
       onExit={handleExit}
+      documentNames={documentNames}
     />
   );
 }

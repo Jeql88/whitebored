@@ -54,7 +54,7 @@
 
 const { reconcile } = require("../regeneration");
 const { freshSchedule } = require("./sm2");
-const { verifyCard, cardSourceText } = require("./verify");
+const { verifyCard, verifyDocumentCard, cardSourceText } = require("./verify");
 const { listSchema, parseList } = require("../gemini/jsonList");
 
 const DEFAULT_DECK = "notes";
@@ -70,6 +70,27 @@ const CARD_FENCE =
   '{ "question": string, "answer": string, "sourceElementIds": string[] }. ' +
   "sourceElementIds MUST be copied from the note line the card is drawn from, so " +
   "each card links back to the shape it came from.";
+
+// The document deck (overhaul slice 46): cards from the document lines in the
+// notes, each citing the page its line cites. Kept apart from the notes deck,
+// which stays shapes-only so every card in it can be shown on the board.
+const DOCUMENT_DECK = "document";
+
+const DOCUMENT_CARD_FENCE =
+  "Write study flashcards from the notes below. Use ONLY these notes as source — " +
+  "never add facts, terms, or topics not present in them. One card per distinct " +
+  "point. Each note is tagged [docId=<id> page=<n>], the document page it came " +
+  'from. Return ONLY JSON: an array of cards, each { "question": string, ' +
+  '"answer": string, "docId": string, "page": integer }, with docId and page ' +
+  "copied from the tag of the note the card is drawn from.";
+
+function documentSourceText(notes) {
+  const lines = notes && Array.isArray(notes.lines) ? notes.lines : [];
+  return lines
+    .filter((l) => l?.citation && typeof l.text === "string")
+    .map((l) => `[docId=${l.citation.docId} page=${l.citation.page}] ${l.text}`)
+    .join("\n");
+}
 
 // A stable-ish card id. Cards are matched across regenerations by content, not id, so
 // the id only needs to be unique within a collection for React keys / bookkeeping.
@@ -99,6 +120,7 @@ function parseCards(text) {
 // isn't a study card. sourceElementIds defaults to [] and is filtered to strings so a
 // formatting slip can't inject a non-string id.
 function normalizeCard(raw, deck) {
+  if (deck === DOCUMENT_DECK) return normalizeDocumentCard(raw);
   if (
     !raw ||
     typeof raw.question !== "string" ||
@@ -119,6 +141,28 @@ function normalizeCard(raw, deck) {
   };
 }
 
+function normalizeDocumentCard(raw) {
+  if (
+    !raw ||
+    typeof raw.question !== "string" ||
+    !raw.question.trim() ||
+    typeof raw.answer !== "string" ||
+    !raw.answer.trim() ||
+    typeof raw.docId !== "string" ||
+    !raw.docId ||
+    !Number.isInteger(raw.page)
+  ) {
+    return null;
+  }
+  return {
+    question: raw.question.trim(),
+    answer: raw.answer.trim(),
+    deck: DOCUMENT_DECK,
+    sourceElementIds: [],
+    citation: { docId: raw.docId, page: raw.page },
+  };
+}
+
 // Pull JSON text out of a central-module result. { status:"ok", response } now, or
 // { status:"deferred", done } when throttled — await the working state so cards still
 // come back on a busy moment (story 56). Mirrors notes' textOf so both seams read the
@@ -129,28 +173,34 @@ async function textOf(result) {
   return typeof response === "string" ? response : response?.text ?? "";
 }
 
-function buildRequest(userId, notes) {
-  const source = cardSourceText(notes);
+function buildRequest(userId, notes, deck) {
+  const isDocs = deck === DOCUMENT_DECK;
+  const source = isDocs ? documentSourceText(notes) : cardSourceText(notes);
+  const fields = isDocs
+    ? {
+        question: { type: "string" },
+        answer: { type: "string" },
+        docId: { type: "string" },
+        page: { type: "integer" },
+      }
+    : {
+        question: { type: "string" },
+        answer: { type: "string" },
+        sourceElementIds: { type: "array", items: { type: "string" } },
+      };
   return {
     userId,
     contents: [
       {
         role: "user",
-        parts: [{ text: CARD_FENCE }, { text: `Notes:\n${source}` }],
+        parts: [{ text: isDocs ? DOCUMENT_CARD_FENCE : CARD_FENCE }, { text: `Notes:\n${source}` }],
       },
     ],
     config: {
       responseMimeType: "application/json",
       // Pin the envelope: a JSON mime type constrains that the reply IS json, not
       // its shape, and a reframed envelope parsed as "no cards".
-      responseSchema: listSchema(
-        {
-          question: { type: "string" },
-          answer: { type: "string" },
-          sourceElementIds: { type: "array", items: { type: "string" } },
-        },
-        ["question", "answer"]
-      ),
+      responseSchema: listSchema(fields, ["question", "answer"]),
     },
   };
 }
@@ -243,9 +293,10 @@ function createCardsGenerator({ gemini, userId: defaultUserId } = {}) {
     // Ask the model for fact cards from the verified notes, then keep only those that
     // trace back to the board (the D17 local key-terms gate). Empty notes → no model
     // cards, same as a malformed reply.
-    const request = buildRequest(userId, notes);
+    const request = buildRequest(userId, notes, deck);
     const result = await gemini.generate(request);
     const rawCards = parseCards(await textOf(result));
+    if (deck === DOCUMENT_DECK) return documentDeck({ rawCards, notes, boardId, prior });
     const source = cardSourceText(notes);
 
     const factCards = [];
@@ -296,6 +347,35 @@ function createCardsGenerator({ gemini, userId: defaultUserId } = {}) {
   return { generate };
 }
 
+// The document deck, from the model's raw cards. A card is kept only when it cites
+// a page one of its source lines cites and its answer traces to those lines. There
+// are no board shapes to reconcile against, so a card is matched to its earlier
+// self by question and page; an unchanged card keeps its schedule and id.
+function documentDeck({ rawCards, notes, boardId, prior }) {
+  const lines = notes && Array.isArray(notes.lines) ? notes.lines : [];
+  const key = (c) => `${questionFingerprint(c)}#${c.citation?.docId}#${c.citation?.page}`;
+  const priorCards = Array.isArray(prior) ? prior : prior && prior.cards ? prior.cards : [];
+  const byKey = new Map();
+  for (const p of priorCards) if (!byKey.has(key(p))) byKey.set(key(p), p);
+
+  const cards = [];
+  const seen = new Set();
+  for (const raw of rawCards) {
+    const card = normalizeDocumentCard(raw);
+    if (!card || !verifyDocumentCard(card, lines)) continue;
+    if (seen.has(key(card))) continue;
+    seen.add(key(card));
+    const before = byKey.get(key(card));
+    cards.push({
+      id: before?.id || cardId(DOCUMENT_DECK, cards.length),
+      boardId,
+      ...card,
+      reviewState: before?.reviewState || freshSchedule(),
+    });
+  }
+  return { boardId, deck: DOCUMENT_DECK, cards };
+}
+
 // Production wiring: build a cards generator from a central Gemini module. Returns
 // null when no Gemini module is configured so the feature degrades gracefully
 // (mirrors createNotesFromGemini) rather than crashing the server at boot.
@@ -310,4 +390,5 @@ module.exports = {
   questionFingerprint,
   buildRelationshipCards,
   DEFAULT_DECK,
+  DOCUMENT_DECK,
 };

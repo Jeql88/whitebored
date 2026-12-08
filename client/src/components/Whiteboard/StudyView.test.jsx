@@ -35,12 +35,39 @@ describe("StudyView", () => {
     expect(screen.getByText("What comes after Approval?")).toBeInTheDocument();
   });
 
-  it("supports the 'my notes only' source selection (story 34, notes-only portion)", () => {
+  it("with only notes cards, the source is the notes deck (story 34)", () => {
     render(<StudyView cards={[card()]} />);
-    // The source control shows notes-only as selected — this slice is notes-only; the
-    // notes+documents decks arrive with the documents/scope slices.
     const source = screen.getByRole("group", { name: /source/i });
-    expect(source).toHaveTextContent(/my notes only/i);
+    expect(source).toHaveTextContent(/my notes/i);
+    expect(screen.queryByRole("button", { name: /documents/i })).not.toBeInTheDocument();
+  });
+
+  it("switches between the notes deck and the documents deck, never mixing them (slice 46)", async () => {
+    const user = userEvent.setup();
+    const fromDoc = card({
+      id: "document-0",
+      deck: "document",
+      question: "How many gametes does meiosis produce?",
+      sourceElementIds: [],
+      citation: { docId: "d1", page: 2 },
+    });
+    render(<StudyView cards={[card(), fromDoc]} />);
+
+    expect(screen.getByText("What comes after Approval?")).toBeInTheDocument();
+    expect(screen.getByText("Card 1 of 1")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /documents/i }));
+
+    expect(screen.getByRole("button", { name: /documents/i })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByText("How many gametes does meiosis produce?")).toBeInTheDocument();
+    expect(screen.queryByText("What comes after Approval?")).not.toBeInTheDocument();
+  });
+
+  it("with only document cards, opens on the documents deck", () => {
+    const fromDoc = card({ deck: "document", question: "How many gametes?", sourceElementIds: [] });
+    render(<StudyView cards={[fromDoc]} />);
+    expect(screen.getByText("How many gametes?")).toBeInTheDocument();
+    expect(screen.getByRole("group", { name: /source/i })).toHaveTextContent(/documents/i);
   });
 
   it("advances the flashcards deck with Next (controlled index lives here)", async () => {

@@ -212,6 +212,7 @@ export default function StudioSidebar({
               lines={notesLines}
               flags={flags}
               gaps={coverageGaps}
+              documents={documents || []}
               onHighlight={onHighlight}
               onAcceptFlag={onAcceptFlag}
               onDismissFlag={onDismissFlag}

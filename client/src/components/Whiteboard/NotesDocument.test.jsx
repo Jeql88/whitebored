@@ -56,6 +56,29 @@ describe("NotesDocument", () => {
     expect(onHighlight).toHaveBeenCalledWith(["s1"], expect.objectContaining({ text: "Traceable point" }));
   });
 
+  it("opens the cited page when a line from a document is clicked (slice 46)", async () => {
+    const onCitationClick = vi.fn();
+    const fromDoc = {
+      text: "Meiosis produces four gametes",
+      kind: "key-point",
+      sourceElementIds: [],
+      origin: "document",
+      citation: { docId: "d1", page: 2 },
+    };
+    render(
+      <NotesDocument
+        lines={[fromDoc]}
+        documents={[{ docId: "d1", filename: "lecture-3.pdf" }]}
+        onCitationClick={onCitationClick}
+      />
+    );
+
+    expect(screen.getByText("lecture-3.pdf, p.2")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: /meiosis produces four gametes/i }));
+
+    expect(onCitationClick).toHaveBeenCalledWith({ docId: "d1", page: 2 });
+  });
+
   it("does not offer highlight on a line with no source shapes", () => {
     render(<NotesDocument lines={[line("From a document", "key-point", [])]} />);
     expect(screen.queryByRole("button", { name: /from a document/i })).not.toBeInTheDocument();

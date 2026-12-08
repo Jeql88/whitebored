@@ -83,4 +83,17 @@ function notesDeckLines(notes) {
   return lines.filter((l) => l && DECK_ORIGINS.includes(l.origin));
 }
 
-module.exports = { lineFromChatMessage, isAddable, notesDeckLines, DECK_ORIGINS };
+// The document deck's source lines (overhaul slice 46): document lines with a
+// usable citation, from the documents in scope. docIds null = every document,
+// [] = none. Lines the user added from chat count too; they cite a page as well.
+function documentDeckLines(notes, docIds = null) {
+  const lines = notes && Array.isArray(notes.lines) ? notes.lines : [];
+  return lines.filter(
+    (l) =>
+      l?.origin === "document" &&
+      usableCitation(l.citation) !== null &&
+      (!Array.isArray(docIds) || docIds.includes(l.citation.docId))
+  );
+}
+
+module.exports = { lineFromChatMessage, isAddable, notesDeckLines, documentDeckLines, DECK_ORIGINS };

@@ -11,8 +11,9 @@ const { boardVersion } = require("../recognition/boardVersion");
 const { transcriptionText } = require("../notes/verify");
 const { createNotesRegenerator } = require("../notes/regenerate");
 const { createChatNotesMaker } = require("../notes/forChat");
+const { createChatCardsMaker } = require("../cards/forChat");
 const { createCardsFromGemini } = require("../cards");
-const { createCardsStore, DEFAULT_DECK } = require("../cards/store");
+const { createCardsStore } = require("../cards/store");
 const { createScopeStore } = require("../scope/store");
 const { createHistoryStore } = require("../aichat/history");
 const { createGeminiFromConfig } = require("../gemini");
@@ -68,6 +69,29 @@ function initSocket(io) {
       return null;
     }
   })();
+
+  // The board's documents. Built per call so it picks up the db after connectDB.
+  const documentStore = () =>
+    createDocumentStore({
+      bucket: new (require("mongodb").GridFSBucket)(db, { bucketName: "documents" }),
+      collection: db.collection("documents"),
+    });
+
+  // The pages of the documents a notes run reads (overhaul slice 46): every one of
+  // the board's documents (docIds null) or just those chosen. Listing by board
+  // first means a document id from another board can never be read here.
+  async function loadDocuments(boardId, docIds) {
+    const store = documentStore();
+    const listed = await store.list(boardId);
+    const wanted = Array.isArray(docIds) ? listed.filter((d) => docIds.includes(d.docId)) : listed;
+    const full = await Promise.all(
+      wanted.map(async (d) => {
+        const doc = await store.get(d.docId);
+        return doc ? { docId: d.docId, filename: d.filename, pages: doc.pages || [] } : null;
+      })
+    );
+    return full.filter(Boolean);
+  }
 
   // Flatten a board's stored text into the "board" context bucket for the AI chat:
   // the persisted Notes artifact lines plus the board's extracted-text fields (the
@@ -220,11 +244,7 @@ function initSocket(io) {
           return doc?.transcription || { entries: [] };
         },
         // What chat works from — the same per-board record the selector edits.
-        listDocuments: (boardId) =>
-          createDocumentStore({
-            bucket: new (require("mongodb").GridFSBucket)(db, { bucketName: "documents" }),
-            collection: db.collection("documents"),
-          }).list(boardId),
+        listDocuments: (boardId) => documentStore().list(boardId),
         loadScope: (boardId) => createScopeStore({ collection: getCollections().scope }).load(boardId),
         saveScope: async (boardId, scope) =>
           (await createScopeStore({ collection: getCollections().scope }).save({ boardId, scope })).scope,
@@ -253,29 +273,18 @@ function initSocket(io) {
               store: createNotesStore({ collection: getCollections().notes }),
               loadReading: async (boardId) =>
                 (await getCollections().notes.findOne({ boardId }))?.transcription || null,
+              loadDocuments,
             })
           : undefined,
-        // Flashcards come from the saved notes, exactly as the /cards/generate
-        // route makes them, so a chip and the study page produce the same deck.
+        // Flashcards come from the saved notes: board lines make the notes deck
+        // (as the /cards/generate route does), and document lines from the
+        // documents in scope make the document deck.
         makeCards: cardsGenerator
-          ? async (boardId, { elements, userId }) => {
-              const notes = await createNotesStore({ collection: getCollections().notes }).load(boardId);
-              if (!notes?.lines?.length) return { cards: [], needsNotes: true };
-              const store = createCardsStore({ collection: getCollections().cards });
-              const prior = (await store.load(boardId, DEFAULT_DECK))?.cards || [];
-              const els = Array.isArray(elements) ? elements : [];
-              const collection = await cardsGenerator.generate({
-                notes,
-                boardId,
-                deck: DEFAULT_DECK,
-                prior,
-                boardElementIds: els.map((el) => el.id),
-                elements: els,
-                userId,
-              });
-              await store.save(collection);
-              return collection;
-            }
+          ? createChatCardsMaker({
+              generator: cardsGenerator,
+              notesStore: createNotesStore({ collection: getCollections().notes }),
+              cardsStore: createCardsStore({ collection: getCollections().cards }),
+            })
           : undefined,
       });
     }

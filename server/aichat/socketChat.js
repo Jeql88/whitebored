@@ -94,6 +94,15 @@ function registerChatHandlers(socket, {
     await save(boardId, message);
   };
   const FROM_BOARD = { bucket: "board", label: "from your board", addableToNotes: false };
+  const FROM_DOCUMENTS = { bucket: "document", label: "from your documents", addableToNotes: false };
+
+  // " (2 from your documents)" when a job's output mixes sources; nothing when it
+  // all came from one place.
+  const mixed = (fromDocs, count, from) => {
+    if (fromDocs === 0) return "";
+    if (fromDocs === count) return from.board ? " (all from your documents)" : " from your documents";
+    return ` (${fromDocs} from your documents)`;
+  };
 
   // The ONE place each job runs, whether it was asked for by a chip, by a typed
   // command, or (later) by the model calling a tool. A new way to ask must only
@@ -109,24 +118,16 @@ function registerChatHandlers(socket, {
   const runJob = async (boardId, action, { elements, model, read } = {}) => {
     const userId = socket.user?.userId;
 
-    // Notes and flashcards are written from the board. With the board taken out of
-    // scope, writing them anyway would ignore the user's choice; say so instead.
-    if ((action === "notes" && typeof makeNotes === "function")
-        || (action === "cards" && typeof makeCards === "function")) {
-      const scope = await scopeOf(boardId);
-      if (scope && !includesBoard(scope)) {
-        await reply(boardId, {
-          role: "assistant",
-          text: `${action === "notes" ? "Notes" : "Flashcards"} are made from your board, so tick Board in “From” first. Making them from documents alone isn't supported yet.`,
-          source: FROM_BOARD,
-        });
-        return;
-      }
-    }
+    // Notes and flashcards work from what "From" selects: the board, documents, or
+    // both (overhaul slice 46). With the board out of scope it isn't read, so it
+    // can't be stale and has nothing to review.
+    const scope = await scopeOf(boardId);
+    const from = { board: includesBoard(scope), docIds: retrievalDocIds(scope) };
+    const source = from.board ? FROM_BOARD : FROM_DOCUMENTS;
 
     if (action === "notes" && typeof makeNotes === "function") {
       const stale =
-        !read && typeof needsRead === "function"
+        from.board && !read && typeof needsRead === "function"
           ? await needsRead(boardId, elements).catch(() => false)
           : false;
       if (stale) {
@@ -135,7 +136,7 @@ function registerChatHandlers(socket, {
       }
       // Notes are never written from words the user had no chance to correct. The
       // reading is asked about once; confirming marks it reviewed.
-      const reading = typeof loadReading === "function" ? await loadReading(boardId) : null;
+      const reading = from.board && typeof loadReading === "function" ? await loadReading(boardId) : null;
       if (needsReview(reading)) {
         const n = countUnclear(reading);
         await reply(boardId, {
@@ -147,14 +148,21 @@ function registerChatHandlers(socket, {
         return;
       }
       socket.emit("aiChatStatus", { boardId, status: "working", message: "Writing your notes…" });
-      const record = await makeNotes(boardId, { elements, model, userId });
-      const count = record?.lines?.length || 0;
+      const record = await makeNotes(boardId, { elements, model, userId, from });
+      const lines = record?.lines || [];
+      const count = lines.length;
+      const fromDocs = lines.filter((l) => l?.origin === "document").length;
+      const cut = record?.documentsTruncated
+        ? " Some documents were too long to read whole, so I used their first pages."
+        : "";
       await reply(boardId, {
         role: "assistant",
         text: count
-          ? `Wrote ${count} ${count === 1 ? "note" : "notes"}.`
-          : "I read your board but could not write notes that trace back to it. Try adding more written detail.",
-        source: FROM_BOARD,
+          ? `Wrote ${count} ${count === 1 ? "note" : "notes"}${mixed(fromDocs, count, from)}.${cut}`
+          : from.board
+            ? "I read your board but could not write notes that trace back to it. Try adding more written detail."
+            : "I could not write notes that trace back to the documents in “From”. Check they have text, or pick others.",
+        source,
         // The lines ride with the message so the Notes tab can be replaced live;
         // chat itself shows only the summary and an "Open in Notes" action.
         artifact: { kind: "notes", lines: record?.lines || [] },
@@ -164,16 +172,19 @@ function registerChatHandlers(socket, {
 
     if (action === "cards" && typeof makeCards === "function") {
       socket.emit("aiChatStatus", { boardId, status: "working", message: "Making your flashcards…" });
-      const deck = await makeCards(boardId, { elements, model, userId });
+      const deck = await makeCards(boardId, { elements, model, userId, from });
       const count = deck?.cards?.length || 0;
+      const fromDocs = deck?.counts?.document || 0;
       await reply(boardId, {
         role: "assistant",
         text: count
-          ? `I made ${count} flashcards. Tap Practise to study them.`
+          ? `I made ${count} flashcards${mixed(fromDocs, count, from)}. Tap Practise to study them.`
           : deck?.needsNotes
-            ? "Flashcards are made from your notes. Tap Notes first, then Flashcards."
-            : "I could not make flashcards from this board yet — try adding more written detail.",
-        source: FROM_BOARD,
+            ? from.board
+              ? "Flashcards are made from your notes. Tap Notes first, then Flashcards."
+              : "Flashcards are made from your notes, and none come from the documents in “From” yet. Tap Notes first, then Flashcards."
+            : "I could not make flashcards from these notes yet — try adding more written detail.",
+        source,
         artifact: { kind: "cards", count },
       });
       return;

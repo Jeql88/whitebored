@@ -43,6 +43,7 @@
 // in tests — no network, no real model.
 
 const { verifyLine, transcriptionText } = require("./verify");
+const { documentSource } = require("./documentSource");
 const { listSchema, parseList } = require("../gemini/jsonList");
 
 const NOTE_KINDS = ["summary", "heading", "key-point", "sequence-step"];
@@ -71,7 +72,7 @@ const DEFAULT_NOTE_TYPE = "freeform";
 // Shared grounding fence appended to every type's framing (§7 / D6): the board is
 // the only source, the output schema is fixed, nothing may be invented. Kept terse.
 const SCHEMA_FENCE =
-  "Use ONLY the transcription below as source — never add facts, topics, or terms " +
+  "Use ONLY the material below as source — never add facts, topics, or terms " +
   "that are not present in it. Return ONLY JSON: an array of note lines, each " +
   '{ "text": string, "kind": one of ' +
   `${JSON.stringify(NOTE_KINDS)}, "sourceElementIds": string[] }. ` +
@@ -100,6 +101,15 @@ const SCHEMA_FENCE =
   "typed-in symbols. Order the lines as they should be read, with each heading " +
   "followed by the points that belong under it.";
 
+// Added when documents are in scope (overhaul slice 46). A document line cites
+// the page it came from instead of board shapes, so it can be checked against
+// that page and opened from the notes.
+const DOCUMENT_FENCE =
+  "Some of the material comes from the user's documents. Each document page is " +
+  "tagged [docId=<id> page=<n>]. A line drawn from a document page must set " +
+  '"docId" and "page" to that tag and leave sourceElementIds empty; a line drawn ' +
+  "from the board must not set docId or page. Never mix both sources in one line.";
+
 function promptFor(noteType) {
   return NOTE_TYPES[noteType] || NOTE_TYPES[DEFAULT_NOTE_TYPE];
 }
@@ -113,6 +123,19 @@ function promptFor(noteType) {
 function normalizeLine(raw) {
   if (!raw || typeof raw.text !== "string" || !raw.text.trim()) return null;
   const kind = NOTE_KINDS.includes(raw.kind) ? raw.kind : "key-point";
+  // A line citing a document page traces to that page, not to ink. `generated`
+  // tells it apart from a document line the user added from chat, which is theirs
+  // and protected when notes are regenerated.
+  if (typeof raw.docId === "string" && raw.docId && Number.isInteger(raw.page)) {
+    return {
+      text: raw.text.trim(),
+      kind,
+      sourceElementIds: [],
+      origin: "document",
+      citation: { docId: raw.docId, page: raw.page },
+      generated: true,
+    };
+  }
   const ids = Array.isArray(raw.sourceElementIds)
     ? raw.sourceElementIds.filter((id) => typeof id === "string")
     : [];
@@ -145,35 +168,50 @@ async function textOf(result) {
   return typeof response === "string" ? response : response?.text ?? "";
 }
 
-function buildRequest(userId, transcription, noteType) {
+function buildRequest(userId, transcription, noteType, docs) {
   const source = transcriptionText(transcription);
-  const instruction = `${promptFor(noteType)}\n\n${SCHEMA_FENCE}`;
+  const withDocs = docs && !docs.empty;
+  const instruction = [promptFor(noteType), SCHEMA_FENCE, withDocs ? DOCUMENT_FENCE : ""]
+    .filter(Boolean)
+    .join("\n\n");
+  const parts = [{ text: instruction }];
+  if (source.trim() || !withDocs) parts.push({ text: `Transcription:\n${source}` });
+  if (withDocs) parts.push({ text: `Documents:\n${docs.text}` });
+  const fields = {
+    text: { type: "string" },
+    kind: { type: "string", enum: NOTE_KINDS },
+    sourceElementIds: { type: "array", items: { type: "string" } },
+  };
+  if (withDocs) {
+    fields.docId = { type: "string" };
+    fields.page = { type: "integer" };
+  }
   return {
     userId,
     // Writing notes is one call over text where quality is visible, so it leads
     // with a stronger model (the read path leads with the fastest).
     job: "write",
-    contents: [
-      {
-        role: "user",
-        parts: [{ text: instruction }, { text: `Transcription:\n${source}` }],
-      },
-    ],
+    contents: [{ role: "user", parts }],
     config: {
       responseMimeType: "application/json",
       // Pin the envelope rather than only asking for it in the prompt: a JSON mime
       // type constrains that the reply IS json, not its shape, and a reframed
       // envelope used to parse as "no lines".
-      responseSchema: listSchema(
-        {
-          text: { type: "string" },
-          kind: { type: "string", enum: NOTE_KINDS },
-          sourceElementIds: { type: "array", items: { type: "string" } },
-        },
-        ["text", "kind"]
-      ),
+      responseSchema: listSchema(fields, ["text", "kind"]),
     },
   };
+}
+
+// Does a line trace to its source? A document line is checked against the page it
+// cites (which must have been sent); a board line against the transcription. With
+// the board out of scope the transcription is empty, so a line claiming board
+// shapes has nothing to trace to and is dropped.
+function traces(line, transcription, docs) {
+  if (line.origin === "document") {
+    const { docId, page } = line.citation;
+    return docs.has(docId, page) && verifyLine(line, docs.pageText(docId, page));
+  }
+  return Boolean(transcription.trim()) && verifyLine(line, transcription);
 }
 
 function createNotesGenerator({ gemini, userId: defaultUserId } = {}) {
@@ -187,12 +225,14 @@ function createNotesGenerator({ gemini, userId: defaultUserId } = {}) {
   // only — all types produce the same line shape.
   async function generate({
     transcription,
+    documents,
     noteType = DEFAULT_NOTE_TYPE,
     boardId,
     onLine,
     userId = defaultUserId,
   } = {}) {
-    const request = buildRequest(userId, transcription, noteType);
+    const docs = documentSource(documents);
+    const request = buildRequest(userId, transcription, noteType, docs);
     const result = await gemini.generate(request);
     const raw = parseLines(await textOf(result));
 
@@ -206,14 +246,18 @@ function createNotesGenerator({ gemini, userId: defaultUserId } = {}) {
     for (const rawLine of raw) {
       const line = normalizeLine(rawLine);
       if (!line) continue;
-      if (!verifyLine(line, source)) continue; // un-traceable → drop (D9)
+      if (!traces(line, source, docs)) continue; // un-traceable → drop (D9)
       lines.push(line);
       // Emit only after the line has passed verification, so a streamed line is
       // always one the user gets to keep (story 15).
       if (typeof onLine === "function") onLine(line);
     }
 
-    return { boardId, noteType, lines };
+    const record = { boardId, noteType, lines };
+    // Tells the caller some pages were left out, so the reply can say so. The store
+    // saves only boardId, noteType and lines, so this never persists.
+    if (docs.truncated) record.documentsTruncated = true;
+    return record;
   }
 
   return { generate };

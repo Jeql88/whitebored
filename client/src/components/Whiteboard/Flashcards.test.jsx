@@ -45,6 +45,14 @@ describe("Flashcards", () => {
     );
   });
 
+  it("a document card cites its page instead of linking to the board (slice 46)", () => {
+    const fromDoc = card({ deck: "document", sourceElementIds: [], citation: { docId: "d1", page: 2 } });
+    render(<Flashcards cards={[fromDoc]} documentNames={{ d1: "lecture-3.pdf" }} />);
+
+    expect(screen.getByText("From lecture-3.pdf, p.2")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /show on board/i })).toBeNull();
+  });
+
   it("a card that traces to no shape offers no board link", () => {
     render(<Flashcards cards={[card({ sourceElementIds: [] })]} />);
     expect(screen.queryByRole("button", { name: /show on board/i })).toBeNull();

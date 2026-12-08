@@ -58,11 +58,28 @@ function isHighlightable(line) {
   return Array.isArray(line?.sourceElementIds) && line.sourceElementIds.length > 0;
 }
 
+// A line drawn from a document page (slice 46) opens that page instead.
+function citationOf(line) {
+  const c = line?.citation;
+  return line?.origin === "document" && c?.docId && Number.isInteger(c.page) ? c : null;
+}
+
 // One line, typed by its structural role. Steps are numbered by their position
 // among steps, so a list stays correctly numbered even with headings between.
-function NoteLine({ line, stepNumber, flags, onHighlight, onAcceptFlag, onDismissFlag }) {
-  const clickable = isHighlightable(line);
-  const body = renderInline(line.text);
+function NoteLine({ line, stepNumber, flags, docName, onHighlight, onCitationClick, onAcceptFlag, onDismissFlag }) {
+  const citation = citationOf(line);
+  const clickable = isHighlightable(line) || Boolean(citation);
+  const text = renderInline(line.text);
+  const body = citation ? (
+    <>
+      {text}
+      <span className="ml-1.5 whitespace-nowrap text-[11px] text-[var(--surface-muted)]">
+        {docName ? `${docName}, p.${citation.page}` : `p.${citation.page}`}
+      </span>
+    </>
+  ) : (
+    text
+  );
 
   const shared =
     "group w-full rounded-md text-left transition-colors " +
@@ -107,8 +124,10 @@ function NoteLine({ line, stepNumber, flags, onHighlight, onAcceptFlag, onDismis
         <button
           type="button"
           className={shared}
-          onClick={() => onHighlight?.(line.sourceElementIds, line)}
-          title="Show on board"
+          onClick={() =>
+            citation ? onCitationClick?.(citation) : onHighlight?.(line.sourceElementIds, line)
+          }
+          title={citation ? `Open page ${citation.page}` : "Show on board"}
         >
           {inner}
         </button>
@@ -157,7 +176,9 @@ NoteLine.propTypes = {
   line: PropTypes.object.isRequired,
   stepNumber: PropTypes.number,
   flags: PropTypes.array,
+  docName: PropTypes.string,
   onHighlight: PropTypes.func,
+  onCitationClick: PropTypes.func,
   onAcceptFlag: PropTypes.func,
   onDismissFlag: PropTypes.func,
 };
@@ -166,6 +187,7 @@ export default function NotesDocument({
   lines = [],
   flags = [],
   gaps = [],
+  documents = [],
   onHighlight,
   onAcceptFlag,
   onDismissFlag,
@@ -184,6 +206,7 @@ export default function NotesDocument({
   }
 
   let step = 0;
+  const names = new Map(documents.map((d) => [d.docId, d.filename]));
 
   return (
     <article className="flex flex-col gap-0.5 px-3 py-2" aria-label="Notes">
@@ -197,7 +220,9 @@ export default function NotesDocument({
               line={line}
               stepNumber={step}
               flags={byLine.get(i)}
+              docName={names.get(line.citation?.docId)}
               onHighlight={onHighlight}
+              onCitationClick={onCitationClick}
               onAcceptFlag={onAcceptFlag}
               onDismissFlag={onDismissFlag}
             />
@@ -251,6 +276,7 @@ NotesDocument.propTypes = {
   lines: PropTypes.array,
   flags: PropTypes.array,
   gaps: PropTypes.array,
+  documents: PropTypes.array,
   onHighlight: PropTypes.func,
   onAcceptFlag: PropTypes.func,
   onDismissFlag: PropTypes.func,
