@@ -212,6 +212,7 @@ function createGemini({ client, clock = realClock, backoff, perUser, daily, reco
     // Every model was rated-limited or congested. Surface the last real error so
     // the caller can tell "out of quota" from "the request was wrong".
     const err = lastErr || new Error("No Gemini model was available");
+    err.allModelsBusy = true;
     noteUsage(request, { model: tried, outcome: outcomeOf(err), fellBack: true });
     throw err;
   }
@@ -288,6 +289,7 @@ function createGemini({ client, clock = realClock, backoff, perUser, daily, reco
       err.status = 429;
       err.quotaExhausted = true;
       err.budgetedLocally = true;
+      err.resetsAt = new Date(dailyState(userId).resetAt).toISOString();
       noteUsage(request, { outcome: "limit" });
       throw err;
     }
@@ -404,6 +406,7 @@ function createGemini({ client, clock = realClock, backoff, perUser, daily, reco
     }
 
     const err = lastErr || new Error("No Gemini model was available");
+    err.allModelsBusy = true;
     noteUsage(request, { model: tried, outcome: outcomeOf(err), fellBack: true });
     throw err;
   }
@@ -418,6 +421,7 @@ function createGemini({ client, clock = realClock, backoff, perUser, daily, reco
       err.status = 429;
       err.quotaExhausted = true;
       err.budgetedLocally = true;
+      err.resetsAt = new Date(dailyState(userId).resetAt).toISOString();
       noteUsage(request, { outcome: "limit" });
       throw err;
     }

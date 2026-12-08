@@ -9,6 +9,15 @@ const { contextTurns } = require("./history");
 // What a chip's turn says in the transcript. The client shows the same words.
 const CHIP_LABELS = { notes: "Write notes", cards: "Make flashcards", read: "Read board" };
 
+// What went wrong, as a code the chat panel turns into words (slice 36). The
+// browser shows the reset time in its own timezone, so the moment is sent, not text.
+function errorFor(err) {
+  if (err?.readFailed) return { error: "read_failed" };
+  if (err?.quotaExhausted) return err.resetsAt ? { error: "limit", resetsAt: err.resetsAt } : { error: "limit" };
+  if (err?.allModelsBusy) return { error: "busy" };
+  return { error: "failed" };
+}
+
 // The model's tools (slice 34), each mapped to the job a chip runs. Practice is not
 // an AI job: it sends the browser to the study page.
 const TOOL_ACTIONS = {
@@ -29,10 +38,13 @@ const WORKING = { notes: "Writing your notes…", cards: "Making your flashcards
 //
 // Events:
 //   in:  "aiChatMessage"   { boardId, text, elements? }   typed text
-//        "aiChatAction"    { boardId, action: "notes"|"cards", elements?, read? }
+//        "aiChatAction"    { boardId, action: "notes"|"cards"|"read", elements?, read? }
 //                                                  a chip — no text parsing
 //        "aiChatReview"    { boardId, decision: "confirm"|"cancel", corrections? }
 //                                                  the answer to a review card
+//        "aiChatStop"      { boardId }            stop the answer streaming (slice 32)
+//        "aiChatConfirm"   { boardId, decision: "yes"|"no", elements? }
+//                                                  the answer to a replace question (35)
 //        "aiChatHistory"   { boardId }            the caller's saved chat for this board
 //        "aiChatClear"     { boardId }            delete the caller's chat for this board
 //   out: "aiChatReply"     { boardId, message }   the assistant message (see index.js)
@@ -41,8 +53,11 @@ const WORKING = { notes: "Writing your notes…", cards: "Making your flashcards
 //        "aiChatScope"     { boardId, scope }      scope set by typing; the selector follows
 //        "aiChatHistory"   { boardId, messages }   saved turns, oldest first
 //        "aiChatCleared"   { boardId }
-//        "aiChatStatus"    { boardId, status, message }
-//        "aiChatError"     { boardId, error }     denied access or an unexpected fault
+//        "aiChatDelta"     { boardId, text }       the answer so far, while it streams
+//        "aiChatStatus"    { boardId, status, message, job? }  working / reading / waiting
+//        "aiChatNavigate"  { boardId, to: "study" }  the model opened practice (slice 34)
+//        "aiChatError"     { boardId, error, resetsAt? }  a typed failure (slice 36):
+//                          limit | busy | read_failed | forbidden | failed
 //
 // Access is checked
 // through the injected `canAccess(user, boardId)` seam (mirroring the notes/scene
@@ -218,20 +233,19 @@ function registerChatHandlers(socket, {
         return;
       }
       socket.emit("aiChatStatus", { boardId, status: "reading", message: "Reading your board…" });
+      // A failed read stores nothing, so the previous reading stays in use.
       const fresh = typeof forceRead === "function"
-        ? await forceRead(boardId, { elements, readFailed: readFailed === true, userId }).catch((e) => ({ error: e }))
+        ? await forceRead(boardId, { elements, readFailed: readFailed === true, userId }).catch((e) => {
+            throw Object.assign(e instanceof Error ? e : new Error(String(e)), { readFailed: true });
+          })
         : null;
-      const words = fresh?.error
-        ? null
-        : (fresh?.entries || []).flatMap((e) => e.segments || [])
-            .filter((sg) => String(sg?.text || "").trim()).length;
+      const words = (fresh?.entries || []).flatMap((e) => e.segments || [])
+        .filter((sg) => String(sg?.text || "").trim()).length;
       await reply(boardId, {
         role: "assistant",
-        text: fresh?.error
-          ? "I could not read the board just now. Your previous reading is still in use."
-          : words
-            ? `I read your board and found ${words} pieces of text. Ask me anything about it, or tap Notes.`
-            : "I read your board but could not make out any writing. Try writing a little larger.",
+        text: words
+          ? `I read your board and found ${words} pieces of text. Ask me anything about it, or tap Notes.`
+          : "I read your board but could not make out any writing. Try writing a little larger.",
         source: FROM_BOARD,
       });
       return;
@@ -286,7 +300,7 @@ function registerChatHandlers(socket, {
     if (!boardId || typeof boardId !== "string") return;
     if (!(await allowedOn(boardId))) return;
     if (!CHIP_LABELS[action]) {
-      socket.emit("aiChatError", { boardId, error: "unknown_action" });
+      socket.emit("aiChatError", { boardId, error: "failed" });
       return;
     }
     // read: true is the browser resuming a job after reading the board; the
@@ -294,10 +308,10 @@ function registerChatHandlers(socket, {
     if (read !== true) await save(boardId, { role: "user", text: CHIP_LABELS[action] });
     try {
       const ran = await runJob(boardId, action, { elements, read: read === true });
-      if (ran === false) socket.emit("aiChatError", { boardId, error: "not_configured" });
+      if (ran === false) socket.emit("aiChatError", { boardId, error: "failed" });
     } catch (err) {
       console.error(`[aichat] ${action} failed:`, err.message);
-      socket.emit("aiChatError", { boardId, error: "job_failed" });
+      socket.emit("aiChatError", { boardId, ...errorFor(err) });
     }
   });
 
@@ -324,7 +338,7 @@ function registerChatHandlers(socket, {
       await runJob(boardId, action, { elements });
     } catch (err) {
       console.error(`[aichat] ${action} failed:`, err.message);
-      socket.emit("aiChatError", { boardId, error: "job_failed" });
+      socket.emit("aiChatError", { boardId, ...errorFor(err) });
     }
   });
 
@@ -368,7 +382,7 @@ function registerChatHandlers(socket, {
     try {
       const reading = typeof loadReading === "function" ? await loadReading(boardId) : null;
       if (!reading || typeof saveReading !== "function") {
-        socket.emit("aiChatError", { boardId, error: "no_reading" });
+        socket.emit("aiChatError", { boardId, error: "read_failed" });
         return;
       }
       const corrected = applyCorrections(reading, Array.isArray(corrections) ? corrections : []);
@@ -376,7 +390,7 @@ function registerChatHandlers(socket, {
       await runJob(boardId, "notes", { elements, read: true });
     } catch (err) {
       console.error("[aichat] review failed:", err.message);
-      socket.emit("aiChatError", { boardId, error: "review_failed" });
+      socket.emit("aiChatError", { boardId, ...errorFor(err) });
     }
   });
 
@@ -509,7 +523,7 @@ function registerChatHandlers(socket, {
       // Whatever had already streamed is kept, so the reply ends with what arrived.
       console.error("[aichat] answer failed:", err.message);
       if (err.partialMessage) await reply(boardId, err.partialMessage).catch(() => {});
-      socket.emit("aiChatError", { boardId, error: "answer_failed" });
+      socket.emit("aiChatError", { boardId, ...errorFor(err) });
     }
   });
 

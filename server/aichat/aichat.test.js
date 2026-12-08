@@ -391,7 +391,7 @@ test("/read-board reports what it found", async () => {
   assert.match(reply.payload.message.text, /2 pieces of text/);
 });
 
-test("/read-board that fails keeps the previous reading rather than erroring", async () => {
+test("/read-board that fails is a read error, and stores nothing new", async () => {
   const socket = chatSocket();
   registerChatHandlers(socket, {
     responder: stubResponder,
@@ -400,9 +400,8 @@ test("/read-board that fails keeps the previous reading rather than erroring", a
 
   await socket.fire("aiChatMessage", { boardId: "b1", text: "/read-board" });
 
-  const reply = socket.emitted.find((e) => e.event === "aiChatReply");
-  assert.match(reply.payload.message.text, /previous reading is still in use/);
-  assert.ok(!socket.emitted.some((e) => e.event === "aiChatError"), "not a hard error");
+  assert.equal(socket.emitted.find((e) => e.event === "aiChatError").payload.error, "read_failed");
+  assert.ok(!socket.emitted.some((e) => e.event === "aiChatReply"));
 });
 
 test("generated notes ride back with the message so chat can render them", async () => {
@@ -434,8 +433,7 @@ test("/read-board after the client's own read failed says so instead of reportin
   await socket.fire("aiChatMessage", { boardId: "b1", text: "/read-board", readFailed: true });
 
   assert.equal(seen.readFailed, true);
-  const reply = socket.emitted.find((e) => e.event === "aiChatReply");
-  assert.match(reply.payload.message.text, /previous reading is still in use/);
+  assert.equal(socket.emitted.find((e) => e.event === "aiChatError").payload.error, "read_failed");
 });
 
 // With OCR gone, chat is how a user gets their board's text: the question must be
@@ -569,7 +567,7 @@ test("an action the server does not know ends the job with an error, so the chip
   await socket.fire("aiChatAction", { boardId: "b1", action: "delete-board" });
 
   const err = socket.emitted.find((e) => e.event === "aiChatError");
-  assert.equal(err?.payload.error, "unknown_action");
+  assert.equal(err?.payload.error, "failed");
 });
 
 test("a chip on a board the user cannot reach is refused", async () => {
@@ -1375,4 +1373,84 @@ test("the Notes chip and /generate-notes never ask", async () => {
 
   assert.deepEqual(calls, ["notes", "notes"]);
   assert.ok(!replies(socket).some((m) => m.artifact?.kind === "confirm"));
+});
+
+// --- typed errors (slice 36) ---------------------------------------------------------
+
+const { WRITE_ORDER } = require("../gemini/models");
+
+const errorOf = (socket) => socket.emitted.find((e) => e.event === "aiChatError")?.payload;
+
+function erroringSetup(geminiOpts = {}, seams = {}) {
+  const stub = createGeminiStub();
+  const clock = createFakeClock();
+  const gemini = createGemini({ client: stub, clock, ...geminiOpts });
+  const responder = createChatResponder({ gemini, retrieve: async () => [], documents: { get: async () => null } });
+  const socket = chatSocket();
+  registerChatHandlers(socket, { responder, ...seams });
+  return { stub, clock, socket };
+}
+
+test("a used-up daily budget says so, with when it resets", async () => {
+  const { stub, socket } = erroringSetup({ daily: { max: 1 } });
+  stub.enqueue(modelReply({ answer: "first" }));
+  await socket.fire("aiChatMessage", { boardId: "b1", text: "one" });
+
+  await socket.fire("aiChatMessage", { boardId: "b1", text: "two" });
+
+  const err = errorOf(socket);
+  assert.equal(err.error, "limit");
+  assert.ok(!Number.isNaN(Date.parse(err.resetsAt)), "a reset time the browser can show");
+});
+
+test("every model at capacity says all models are busy", async () => {
+  const { stub, socket } = erroringSetup();
+  for (let i = 0; i < WRITE_ORDER.length; i++) {
+    stub.enqueueError(Object.assign(new Error("high demand"), { status: 503 }));
+  }
+
+  await socket.fire("aiChatMessage", { boardId: "b1", text: "hello" });
+
+  assert.equal(errorOf(socket).error, "busy");
+});
+
+test("a failed board read says the read failed", async () => {
+  const { socket } = erroringSetup({}, { forceRead: async () => { throw new Error("vision down"); } });
+
+  await socket.fire("aiChatMessage", { boardId: "b1", text: "/read-board" });
+
+  assert.equal(errorOf(socket).error, "read_failed");
+  assert.ok(!socket.emitted.some((e) => e.event === "aiChatReply"));
+});
+
+test("refused access says so", async () => {
+  const { socket } = erroringSetup({}, { canAccess: async () => false });
+
+  await socket.fire("aiChatMessage", { boardId: "b1", text: "hello" });
+
+  assert.equal(errorOf(socket).error, "forbidden");
+});
+
+test("anything else is something went wrong", async () => {
+  const { socket } = erroringSetup({}, { makeNotes: async () => { throw new Error("db down"); } });
+
+  await socket.fire("aiChatAction", { boardId: "b1", action: "notes" });
+
+  assert.equal(errorOf(socket).error, "failed");
+});
+
+test("a question waiting its turn shows the working state, then is answered", async () => {
+  const { stub, clock, socket } = erroringSetup({ perUser: { windowMs: 1000, max: 1 } });
+  stub.enqueue(modelReply({ answer: "first" }));
+  stub.enqueue(modelReply({ answer: "second" }));
+  await socket.fire("aiChatMessage", { boardId: "b1", text: "one" });
+
+  const waiting = socket.fire("aiChatMessage", { boardId: "b1", text: "two" });
+  await new Promise((r) => setImmediate(r));
+  const status = socket.emitted.find((e) => e.event === "aiChatStatus" && e.payload.status === "working");
+  assert.ok(status, "the queued question shows it is being worked on");
+  await clock.tick(1000);
+  await waiting;
+
+  assert.equal(socket.emitted.filter((e) => e.event === "aiChatReply").at(-1).payload.message.text, "second");
 });

@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import PropTypes from "prop-types";
 import TranscriptionReview from "./TranscriptionReview";
+import { errorMessage } from "./chatErrors";
 import { Send, Square, Plus, NotebookPen, Layers, GraduationCap, ArrowRight } from "lucide-react";
 
 // The AI "Chat" tab (slice #13, D10/D11) — a NEW panel, distinct from the human
@@ -33,6 +34,8 @@ import { Send, Square, Plus, NotebookPen, Layers, GraduationCap, ArrowRight } fr
 //                  nothing is streaming. Kept after Stop until the stopped reply lands.
 //   onStop         () => void — stop the answer streaming now
 //   onConfirm      (messageIndex, "yes"|"no") — answer a replace question (slice 35)
+//   onRetry        (messageIndex) — resend the request an error message failed (slice 36)
+//   statusText     what a pending request is doing ("Waiting for the AI…")
 
 // The chips. Each names its job outright, so tapping one is never parsed as a
 // question. Practise is not an AI job — it opens the study page — but it is still
@@ -93,6 +96,8 @@ export default function ChatPanel({
   streamingText = null,
   onStop,
   onConfirm,
+  onRetry,
+  statusText = null,
 }) {
   const chipHandlers = { onNotes, onFlashcards, onPractise };
   const busy = Boolean(job) || pending;
@@ -176,7 +181,23 @@ export default function ChatPanel({
                     : "bg-[var(--surface-bg)] text-[var(--surface-text)]"
                 }`}
               >
-                <span className="whitespace-pre-wrap">{msg.text}</span>
+                {msg.error ? (
+                  // A typed failure (slice 36), shown where the request was made.
+                  <div role="alert" className="flex flex-wrap items-center gap-2">
+                    <span>{errorMessage(msg.error)}</span>
+                    {onRetry && msg.retry && (
+                      <button
+                        type="button"
+                        onClick={() => onRetry(i)}
+                        className="rounded-full border border-[var(--surface-border)] px-2 py-0.5 text-[11px] font-semibold text-brand-600 hover:border-brand-500 dark:text-brand-300"
+                      >
+                        Retry
+                      </button>
+                    )}
+                  </div>
+                ) : (
+                  <span className="whitespace-pre-wrap">{msg.text}</span>
+                )}
                 {!isUser && (msg.stopped || msg.interrupted) && (
                   <span className="mt-1 block text-[10px] italic text-[var(--surface-muted)]">
                     {msg.stopped ? "Stopped" : "Cut short"}
@@ -254,7 +275,7 @@ export default function ChatPanel({
         ) : (
           pending && (
             <p role="status" className="text-xs text-[var(--surface-muted)]">
-              Thinking…
+              {statusText || "Thinking…"}
             </p>
           )
         )}
@@ -327,6 +348,7 @@ ChatPanel.propTypes = {
       role: PropTypes.oneOf(["user", "assistant"]),
       text: PropTypes.string,
       stopped: PropTypes.bool,
+      error: PropTypes.shape({ code: PropTypes.string, resetsAt: PropTypes.string }),
       interrupted: PropTypes.bool,
       source: PropTypes.shape({
         bucket: PropTypes.string,
@@ -354,4 +376,6 @@ ChatPanel.propTypes = {
   streamingText: PropTypes.string,
   onStop: PropTypes.func,
   onConfirm: PropTypes.func, // (messageIndex, "yes"|"no")
+  onRetry: PropTypes.func, // (messageIndex)
+  statusText: PropTypes.string,
 };

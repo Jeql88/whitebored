@@ -217,4 +217,41 @@ describe("ChatPanel", () => {
       expect(screen.queryByRole("button", { name: /no, keep/i })).not.toBeInTheDocument();
     });
   });
+
+  // Slice 36: typed errors, in chat, with Retry.
+  describe("an error", () => {
+    const failed = (error) => ({ role: "assistant", error, retry: { kind: "message", text: "hi" } });
+
+    it.each([
+      [{ code: "busy" }, /all models are busy right now/i],
+      [{ code: "read_failed" }, /couldn't read your board/i],
+      [{ code: "forbidden" }, /don't have access to this board/i],
+      [{ code: "failed" }, /something went wrong/i],
+      [{ code: "a_code_from_the_future" }, /something went wrong/i],
+    ])("%o renders its own message", (error, text) => {
+      render(<ChatPanel messages={[failed(error)]} onRetry={vi.fn()} />);
+      expect(screen.getByText(text)).toBeInTheDocument();
+    });
+
+    it("says when a used-up daily limit resets", () => {
+      const resetsAt = new Date(2026, 11, 10, 0, 0).toISOString();
+      render(<ChatPanel messages={[failed({ code: "limit", resetsAt })]} onRetry={vi.fn()} />);
+      const time = new Date(resetsAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+      expect(screen.getByText(new RegExp(`limit reached.*resets at ${time}`, "i"))).toBeInTheDocument();
+    });
+
+    it("Retry resends the request that failed", async () => {
+      const user = userEvent.setup();
+      const onRetry = vi.fn();
+      render(<ChatPanel messages={[{ role: "user", text: "hi" }, failed({ code: "busy" })]} onRetry={onRetry} />);
+
+      await user.click(screen.getByRole("button", { name: "Retry" }));
+      expect(onRetry).toHaveBeenCalledWith(1);
+    });
+
+    it("a waiting request shows what it is waiting for", () => {
+      render(<ChatPanel messages={[]} pending statusText="Waiting for the AI…" />);
+      expect(screen.getByRole("status")).toHaveTextContent("Waiting for the AI…");
+    });
+  });
 });

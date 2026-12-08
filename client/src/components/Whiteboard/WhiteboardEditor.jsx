@@ -116,6 +116,11 @@ export default function WhiteboardEditor() {
   const [aiPending, setAiPending] = useState(false);
   // The chat answer as it streams in (slice 32); null when nothing is streaming.
   const [aiStreaming, setAiStreaming] = useState(null);
+  // What a pending request is doing, from the server ("Waiting for the AI…").
+  const [aiStatusText, setAiStatusText] = useState(null);
+  // The request in flight, so an error can offer Retry (slice 36):
+  // { kind: "message", text } | { kind: "action", action }.
+  const lastAiRequestRef = useRef(null);
   // Which chip job is running ("notes" | "cards"), so its chip can show working
   // and the others hold until it ends.
   const [aiJob, setAiJob] = useState(null);
@@ -478,6 +483,7 @@ export default function WhiteboardEditor() {
     const onReply = ({ boardId, message }) => {
       if (boardId !== whiteboardId || !message) return;
       setAiStreaming(null);
+      setAiStatusText(null);
       // A stopped reply was already released by Stop; a question asked since is
       // still pending and must stay so.
       if (!message.stopped) {
@@ -499,18 +505,17 @@ export default function WhiteboardEditor() {
           .catch(() => {});
       }
     };
-    const onError = ({ boardId }) => {
+    // A typed failure (slice 36), shown in chat where the request was made, with
+    // a Retry that resends that request.
+    const onError = ({ boardId, error, resetsAt }) => {
       if (boardId && boardId !== whiteboardId) return;
       setAiStreaming(null);
+      setAiStatusText(null);
       setAiPending(false);
       setAiJob(null);
       setAiChat((prev) => [
         ...prev,
-        {
-          role: "assistant",
-          text: "Sorry — I couldn't answer that just now.",
-          source: { bucket: "general", label: "general knowledge", addableToNotes: false },
-        },
+        { role: "assistant", error: { code: error || "failed", resetsAt }, retry: lastAiRequestRef.current },
       ]);
     };
     // The board changed since it was last read, and only the browser can read it
@@ -525,8 +530,11 @@ export default function WhiteboardEditor() {
     };
     socket.on("aiChatDelta", onDelta);
     // A tool the model chose (slice 34) shows the same working state as its chip.
-    const onStatus = ({ boardId, job }) => {
-      if (boardId === whiteboardId && (job === "notes" || job === "cards")) setAiJob(job);
+    // A request waiting its turn says so, rather than looking stuck (slice 36).
+    const onStatus = ({ boardId, job, message }) => {
+      if (boardId !== whiteboardId) return;
+      if (job === "notes" || job === "cards") setAiJob(job);
+      if (message) setAiStatusText(message);
     };
     // "I want to practise": the model asked for the study page.
     const onNavigate = ({ boardId, to }) => {
@@ -614,6 +622,7 @@ export default function WhiteboardEditor() {
       setAiChat((prev) => [...prev, { role: "user", text: label }]);
       setAiPending(true);
       setAiJob(action);
+      lastAiRequestRef.current = { kind: "action", action };
       emitAiJob(action);
     },
     [emitAiJob, aiJob, aiPending]
@@ -626,13 +635,10 @@ export default function WhiteboardEditor() {
         // readBoard has already toasted why; say in chat what that meant.
         setAiPending(false);
         setAiJob(null);
+        setAiStatusText(null);
         setAiChat((prev) => [
           ...prev,
-          {
-            role: "assistant",
-            text: "I couldn't read your board just now, so nothing was written. Try again in a moment.",
-            source: { bucket: "board", label: "from your board", addableToNotes: false },
-          },
+          { role: "assistant", error: { code: "read_failed" }, retry: { kind: "action", action } },
         ]);
         return;
       }
@@ -654,7 +660,10 @@ export default function WhiteboardEditor() {
         )
       );
       setAiPending(true);
-      if (decision === "confirm") setAiJob("notes");
+      if (decision === "confirm") {
+        setAiJob("notes");
+        lastAiRequestRef.current = { kind: "action", action: "notes" };
+      }
       s.emit("aiChatReview", {
         boardId: whiteboardId,
         decision,
@@ -675,13 +684,16 @@ export default function WhiteboardEditor() {
   // question costs one cheap call, and a request that needs fresh ink pays for a
   // read exactly once. This replaces three separate buttons, two of which
   // depended on the vision pipeline whether or not anything had changed.
+  // `echo: false` is a Retry: the question is already in the transcript.
   const sendAiChat = useCallback(
-    async (text) => {
+    async (text, { echo = true } = {}) => {
       const s = socketRef.current;
       if (!s || !text?.trim()) return;
-      setAiChat((prev) => [...prev, { role: "user", text }]);
+      if (echo) setAiChat((prev) => [...prev, { role: "user", text }]);
       setAiPending(true);
       setAiStreaming(null);
+      setAiStatusText(null);
+      lastAiRequestRef.current = { kind: "message", text };
       const { action } = commandsModule.parseCommand(text);
       if (action === "notes" || action === "cards") setAiJob(action);
       // Reading the board needs the browser — ink is rasterized here, not on the
@@ -717,11 +729,34 @@ export default function WhiteboardEditor() {
         )
       );
       setAiPending(true);
-      if (decision === "yes") setAiJob("notes");
+      if (decision === "yes") {
+        setAiJob("notes");
+        lastAiRequestRef.current = { kind: "action", action: "notes" };
+      }
       s.emit("aiChatConfirm", { boardId: whiteboardId, decision, elements: boardElements() });
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [whiteboardId]
+  );
+
+  // Retry (slice 36): the error message goes, and the request it failed is sent
+  // again — a question as it was typed, a job as its chip would run it.
+  const retryAiChat = useCallback(
+    (messageIndex) => {
+      const failed = aiChat[messageIndex];
+      const request = failed?.retry;
+      if (!request || aiPending || aiJob) return;
+      setAiChat((prev) => prev.filter((_, i) => i !== messageIndex));
+      if (request.kind === "message") {
+        sendAiChat(request.text, { echo: false });
+        return;
+      }
+      setAiPending(true);
+      if (request.action === "notes" || request.action === "cards") setAiJob(request.action);
+      lastAiRequestRef.current = request;
+      emitAiJob(request.action);
+    },
+    [aiChat, aiPending, aiJob, sendAiChat, emitAiJob]
   );
 
   // Stop (slice 32): the server aborts the answer and sends what arrived as a reply
@@ -1323,6 +1358,8 @@ export default function WhiteboardEditor() {
             messages={aiChat}
             chatPending={aiPending}
             chatStreaming={aiStreaming}
+            chatStatusText={aiStatusText}
+            onRetryChat={retryAiChat}
             onStopChat={stopAiChat}
             onConfirmChat={answerConfirm}
             onSendChat={sendAiChat}

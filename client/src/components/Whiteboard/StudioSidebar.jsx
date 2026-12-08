@@ -41,6 +41,8 @@ export default function StudioSidebar({
   chatStreaming = null,
   onStopChat,
   onConfirmChat,
+  onRetryChat,
+  chatStatusText = null,
   onSendChat,
   onAddToNotes,
   documents,
@@ -164,6 +166,8 @@ export default function StudioSidebar({
             streamingText={chatStreaming}
             onStop={onStopChat}
             onConfirm={onConfirmChat}
+            onRetry={onRetryChat}
+            statusText={chatStatusText}
             onSend={onSendChat}
             onAddToNotes={onAddToNotes}
             onNotes={onNotes}
@@ -231,6 +235,8 @@ StudioSidebar.propTypes = {
   chatStreaming: PropTypes.string,
   onStopChat: PropTypes.func,
   onConfirmChat: PropTypes.func,
+  onRetryChat: PropTypes.func,
+  chatStatusText: PropTypes.string,
   onSendChat: PropTypes.func,
   onAddToNotes: PropTypes.func,
   documents: PropTypes.array,
