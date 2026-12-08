@@ -70,6 +70,9 @@ function registerChatHandlers(socket, {
   saveReading,   // (boardId, artifact) -> void
   // Per-user chat history (slice 28): { append, load, clear } keyed by board + user.
   history,
+  // How many notes the board has now (slice 35), so a model-called make_notes can
+  // ask before replacing them.
+  countNotes,    // (boardId) -> number
 } = {}) {
   if (!responder || typeof responder.answer !== "function") {
     throw new Error("registerChatHandlers: a chat responder is required");
@@ -102,6 +105,9 @@ function registerChatHandlers(socket, {
 
   // The answer streaming on each board, so Stop can abort it (slice 32).
   const streams = new Map(); // boardId -> AbortController
+  // A replace question waiting for Yes or No (slice 35). Only an asked question
+  // can be answered, so a stray Yes never writes anything.
+  const confirms = new Map(); // boardId -> action
 
   const reply = async (boardId, message) => {
     socket.emit("aiChatReply", { boardId, message });
@@ -247,6 +253,21 @@ function registerChatHandlers(socket, {
       });
       return;
     }
+    // The model may have misread the message, and notes are the user's work: ask
+    // before replacing any. Chips and slash commands are explicit and never ask.
+    if (action === "notes" && typeof countNotes === "function") {
+      const existing = Number(await countNotes(boardId).catch(() => 0)) || 0;
+      if (existing > 0) {
+        confirms.set(boardId, action);
+        await reply(boardId, {
+          role: "assistant",
+          text: `Replace your ${existing} ${existing === 1 ? "note" : "notes"}? New notes will be written from what “From” selects; lines you wrote yourself are kept.`,
+          source: { bucket: "general", label: "confirm", addableToNotes: false },
+          artifact: { kind: "confirm", action, count: existing },
+        });
+        return;
+      }
+    }
     if (action) {
       socket.emit("aiChatStatus", { boardId, status: "working", job: action, message: WORKING[action] });
       if ((await runJob(boardId, action, { elements })) !== false) return;
@@ -274,6 +295,33 @@ function registerChatHandlers(socket, {
     try {
       const ran = await runJob(boardId, action, { elements, read: read === true });
       if (ran === false) socket.emit("aiChatError", { boardId, error: "not_configured" });
+    } catch (err) {
+      console.error(`[aichat] ${action} failed:`, err.message);
+      socket.emit("aiChatError", { boardId, error: "job_failed" });
+    }
+  });
+
+  // The answer to a replace question (slice 35). Yes runs the job it asked about —
+  // review card included; No leaves everything as it was.
+  socket.on("aiChatConfirm", async (payload = {}) => {
+    const { boardId, decision, elements } = payload;
+    if (!boardId || typeof boardId !== "string") return;
+    if (!(await allowedOn(boardId))) return;
+    const action = confirms.get(boardId);
+    if (!action) return;
+    confirms.delete(boardId);
+
+    if (decision !== "yes") {
+      await reply(boardId, {
+        role: "assistant",
+        text: "Okay — your notes are unchanged.",
+        source: { bucket: "general", label: "confirm", addableToNotes: false },
+      });
+      return;
+    }
+    try {
+      socket.emit("aiChatStatus", { boardId, status: "working", job: action, message: WORKING[action] });
+      await runJob(boardId, action, { elements });
     } catch (err) {
       console.error(`[aichat] ${action} failed:`, err.message);
       socket.emit("aiChatError", { boardId, error: "job_failed" });

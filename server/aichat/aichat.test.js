@@ -1284,3 +1284,95 @@ test("chips and slash commands make no model call", async () => {
   assert.deepEqual(calls, ["notes", "cards", "notes", "cards", "read"]);
 });
 
+
+// --- the replace guard (slice 35) ---------------------------------------------------
+
+function guardSetup({ existing = 14, reading = null } = {}) {
+  const stub = createGeminiStub();
+  const calls = [];
+  const socket = chatSocket();
+  registerChatHandlers(socket, {
+    responder: makeResponder(stub),
+    ...jobSeams(calls),
+    ...(reading ? readingSeams(reading) : {}),
+    countNotes: async () => existing,
+  });
+  return { stub, calls, socket };
+}
+
+const replies = (socket) => socket.emitted.filter((e) => e.event === "aiChatReply").map((e) => e.payload.message);
+
+test("a model-called make_notes on a board with notes asks first, stating the count", async () => {
+  const { stub, calls, socket } = guardSetup({ existing: 14 });
+  stub.enqueueFunctionCall("make_notes");
+
+  await socket.fire("aiChatMessage", { boardId: "b1", text: "turn this into notes" });
+
+  assert.deepEqual(calls, [], "nothing is replaced before the user says yes");
+  const ask = replies(socket).at(-1);
+  assert.match(ask.text, /Replace your 14 notes\?/);
+  assert.deepEqual(ask.artifact, { kind: "confirm", action: "notes", count: 14 });
+});
+
+test("Yes to the replace question writes the notes", async () => {
+  const { stub, calls, socket } = guardSetup({ existing: 14 });
+  stub.enqueueFunctionCall("make_notes");
+  await socket.fire("aiChatMessage", { boardId: "b1", text: "turn this into notes" });
+
+  await socket.fire("aiChatConfirm", { boardId: "b1", decision: "yes" });
+
+  assert.deepEqual(calls, ["notes"]);
+  assert.equal(replies(socket).at(-1).artifact.kind, "notes");
+  assert.equal(stub.calls.length, 1, "Yes costs no second model call");
+});
+
+test("Yes still goes through the review card when words are unclear", async () => {
+  const { stub, calls, socket } = guardSetup({ existing: 3, reading: unsureReading() });
+  stub.enqueueFunctionCall("make_notes");
+  await socket.fire("aiChatMessage", { boardId: "b1", text: "turn this into notes" });
+
+  await socket.fire("aiChatConfirm", { boardId: "b1", decision: "yes" });
+
+  assert.deepEqual(calls, []);
+  assert.equal(replies(socket).at(-1).artifact.kind, "review");
+});
+
+test("No to the replace question changes nothing", async () => {
+  const { stub, calls, socket } = guardSetup({ existing: 14 });
+  stub.enqueueFunctionCall("make_notes");
+  await socket.fire("aiChatMessage", { boardId: "b1", text: "turn this into notes" });
+
+  await socket.fire("aiChatConfirm", { boardId: "b1", decision: "no" });
+
+  assert.deepEqual(calls, []);
+  assert.match(replies(socket).at(-1).text, /unchanged/i);
+});
+
+test("a Yes nobody was asked for does nothing", async () => {
+  const { calls, socket } = guardSetup({ existing: 14 });
+
+  await socket.fire("aiChatConfirm", { boardId: "b1", decision: "yes" });
+
+  assert.deepEqual(calls, []);
+  assert.deepEqual(replies(socket), []);
+});
+
+test("on a board with no notes, the model's make_notes runs without asking", async () => {
+  const { stub, calls, socket } = guardSetup({ existing: 0 });
+  stub.enqueueFunctionCall("make_notes");
+
+  await socket.fire("aiChatMessage", { boardId: "b1", text: "turn this into notes" });
+
+  assert.deepEqual(calls, ["notes"]);
+  assert.ok(!replies(socket).some((m) => m.artifact?.kind === "confirm"));
+});
+
+test("the Notes chip and /generate-notes never ask", async () => {
+  const { calls, socket } = guardSetup({ existing: 14 });
+
+  await socket.fire("aiChatAction", { boardId: "b1", action: "notes" });
+  await socket.fire("aiChatMessage", { boardId: "b1", text: "/generate-notes" });
+
+  assert.deepEqual(calls, ["notes", "notes"]);
+  assert.ok(!replies(socket).some((m) => m.artifact?.kind === "confirm"));
+});

@@ -249,6 +249,9 @@ function initSocket(io) {
         saveScope: async (boardId, scope) =>
           (await createScopeStore({ collection: getCollections().scope }).save({ boardId, scope })).scope,
         history: createHistoryStore({ collection: getCollections().chatHistory }),
+        // How many notes the board has, for the replace question (slice 35).
+        countNotes: async (boardId) =>
+          ((await getCollections().notes.findOne({ boardId }))?.lines || []).length,
         // The stored reading, for the review card. It lives on the notes record,
         // where the transcription route writes it and makeNotes reads it.
         loadReading: async (boardId) =>

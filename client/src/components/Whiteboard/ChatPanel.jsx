@@ -32,6 +32,7 @@ import { Send, Square, Plus, NotebookPen, Layers, GraduationCap, ArrowRight } fr
 //   streamingText  string | null — the answer as it streams in (slice 32); null when
 //                  nothing is streaming. Kept after Stop until the stopped reply lands.
 //   onStop         () => void — stop the answer streaming now
+//   onConfirm      (messageIndex, "yes"|"no") — answer a replace question (slice 35)
 
 // The chips. Each names its job outright, so tapping one is never parsed as a
 // question. Practise is not an AI job — it opens the study page — but it is still
@@ -91,6 +92,7 @@ export default function ChatPanel({
   onClear,
   streamingText = null,
   onStop,
+  onConfirm,
 }) {
   const chipHandlers = { onNotes, onFlashcards, onPractise };
   const busy = Boolean(job) || pending;
@@ -190,6 +192,26 @@ export default function ChatPanel({
                     onConfirm={(corrections) => onReviewConfirm?.(i, corrections)}
                     onCancel={() => onReviewCancel?.(i)}
                   />
+                )}
+                {/* Asked before a model-called notes job replaces notes (slice 35).
+                    Answered or restored from history, it no longer takes an answer. */}
+                {!isUser && msg.artifact?.kind === "confirm" && !msg.artifact.status && (
+                  <div className="mt-2 flex gap-2">
+                    <button
+                      type="button"
+                      onClick={() => onConfirm?.(i, "yes")}
+                      className="rounded-full bg-brand-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-brand-700"
+                    >
+                      Yes, replace
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onConfirm?.(i, "no")}
+                      className="rounded-full border border-[var(--surface-border)] px-2.5 py-1 text-xs font-medium text-[var(--surface-text)] hover:border-brand-500"
+                    >
+                      No, keep them
+                    </button>
+                  </div>
                 )}
                 {!isUser && msg.artifact?.kind === "notes" && (msg.artifact.lines?.length || msg.artifact.count) > 0 && (
                   <button
@@ -331,4 +353,5 @@ ChatPanel.propTypes = {
   onClear: PropTypes.func,
   streamingText: PropTypes.string,
   onStop: PropTypes.func,
+  onConfirm: PropTypes.func, // (messageIndex, "yes"|"no")
 };

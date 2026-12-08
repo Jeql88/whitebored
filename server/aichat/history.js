@@ -30,6 +30,8 @@ function summarize(message = {}) {
         : a.kind === "review" ? (a.entries || []).length
           : Number(a.count) || 0;
     out.artifact = { kind: a.kind, count };
+    // The server forgets an unanswered question on disconnect, so a saved one is closed.
+    if (a.kind === "confirm") out.artifact.status = "closed";
   }
   return out;
 }

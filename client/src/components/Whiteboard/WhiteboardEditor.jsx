@@ -703,6 +703,27 @@ export default function WhiteboardEditor() {
     [whiteboardId]
   );
 
+  // The replace question's answer (slice 35). The question locks once answered;
+  // Yes shows the Notes chip working, as if it had been tapped.
+  const answerConfirm = useCallback(
+    (messageIndex, decision) => {
+      const s = socketRef.current;
+      if (!s) return;
+      setAiChat((prev) =>
+        prev.map((m, i) =>
+          i === messageIndex && m.artifact?.kind === "confirm"
+            ? { ...m, artifact: { ...m.artifact, status: decision } }
+            : m
+        )
+      );
+      setAiPending(true);
+      if (decision === "yes") setAiJob("notes");
+      s.emit("aiChatConfirm", { boardId: whiteboardId, decision, elements: boardElements() });
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [whiteboardId]
+  );
+
   // Stop (slice 32): the server aborts the answer and sends what arrived as a reply
   // marked stopped. The input is free again at once; the partial text stays shown
   // until that reply replaces it.
@@ -1303,6 +1324,7 @@ export default function WhiteboardEditor() {
             chatPending={aiPending}
             chatStreaming={aiStreaming}
             onStopChat={stopAiChat}
+            onConfirmChat={answerConfirm}
             onSendChat={sendAiChat}
             aiJob={aiJob}
             onNotes={() => startAiJob("notes", "Write notes")}

@@ -183,4 +183,38 @@ describe("ChatPanel", () => {
       expect(screen.queryByTestId("streaming-reply")).not.toBeInTheDocument();
     });
   });
+
+  // Slice 35: chat asks before replacing notes.
+  describe("the replace question", () => {
+    const ask = (over = {}) => ({
+      role: "assistant",
+      text: "Replace your 14 notes?",
+      source: { bucket: "general", label: "confirm", addableToNotes: false },
+      artifact: { kind: "confirm", action: "notes", count: 14, ...over },
+    });
+
+    it("answers Yes", async () => {
+      const user = userEvent.setup();
+      const onConfirm = vi.fn();
+      render(<ChatPanel messages={[{ role: "user", text: "notes please" }, ask()]} onConfirm={onConfirm} />);
+
+      await user.click(screen.getByRole("button", { name: /yes, replace/i }));
+      expect(onConfirm).toHaveBeenCalledWith(1, "yes");
+    });
+
+    it("answers No", async () => {
+      const user = userEvent.setup();
+      const onConfirm = vi.fn();
+      render(<ChatPanel messages={[ask()]} onConfirm={onConfirm} />);
+
+      await user.click(screen.getByRole("button", { name: /no, keep/i }));
+      expect(onConfirm).toHaveBeenCalledWith(0, "no");
+    });
+
+    it("can't be answered twice, or once it is closed", () => {
+      render(<ChatPanel messages={[ask({ status: "yes" }), ask({ status: "closed" })]} onConfirm={vi.fn()} />);
+      expect(screen.queryByRole("button", { name: /yes, replace/i })).not.toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: /no, keep/i })).not.toBeInTheDocument();
+    });
+  });
 });
