@@ -140,3 +140,32 @@ test("a stream writes a usage record, including when it is stopped", async () =>
   assert.deepEqual(records.map((r) => r.outcome), ["ok", "stopped"]);
   assert.equal(records[0].prompt, "chat.answer");
 });
+
+// --- function calls (slice 34) -----------------------------------------------------
+
+test("a reply that calls a function resolves with the call and streams no text", async () => {
+  const stub = createGeminiStub();
+  stub.enqueueFunctionCall("make_notes", { focus: "mitosis" });
+  const gemini = createGemini({ client: stub, clock: createFakeClock() });
+
+  const seen = [];
+  const result = await gemini.stream(
+    { userId: "u1", job: "write", contents: [] },
+    { onText: (piece) => seen.push(piece) }
+  );
+
+  assert.deepEqual(result.functionCall, { name: "make_notes", args: { focus: "mitosis" } });
+  assert.equal(result.text, "");
+  assert.deepEqual(seen, []);
+});
+
+test("a plain answer carries no function call", async () => {
+  const stub = createGeminiStub();
+  stub.enqueueStream(["Hello", " there"]);
+  const gemini = createGemini({ client: stub, clock: createFakeClock() });
+
+  const result = await gemini.stream({ userId: "u1", job: "write", contents: [] });
+
+  assert.equal(result.text, "Hello there");
+  assert.equal("functionCall" in result, false);
+});

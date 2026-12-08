@@ -351,6 +351,9 @@ function createGemini({ client, clock = realClock, backoff, perUser, daily, reco
     let started = false;
     let lastErr = null;
     let tried = null;
+    // The model may answer by calling a function instead (slice 34).
+    const functionCalls = [];
+    const finished = (extra) => (functionCalls.length ? { ...extra, functionCall: functionCalls[0] } : extra);
 
     const stopped = (model) => {
       noteUsage(request, { model, outcome: "stopped", fellBack: Boolean(model) && model !== order[0] });
@@ -364,6 +367,14 @@ function createGemini({ client, clock = realClock, backoff, perUser, daily, reco
         const chunks = await callStreamWithBackoff({ ...request, model }, signal);
         for await (const chunk of chunks) {
           const piece = typeof chunk === "string" ? chunk : chunk?.text ?? "";
+          const calls = Array.isArray(chunk?.functionCalls) ? chunk.functionCalls : [];
+          if (calls.length) {
+            if (!started) {
+              started = true;
+              recordDailySpend(request?.userId);
+            }
+            functionCalls.push(...calls);
+          }
           if (!piece) continue;
           if (!started) {
             started = true;
@@ -375,7 +386,7 @@ function createGemini({ client, clock = realClock, backoff, perUser, daily, reco
         }
         if (!started) recordDailySpend(request?.userId); // an empty but finished reply
         noteUsage(request, { model, outcome: "ok", fellBack: model !== order[0] });
-        return { status: "ok", text, model, prompt, stopped: false };
+        return finished({ status: "ok", text, model, prompt, stopped: false });
       } catch (err) {
         if (isAbort(err) || signal?.aborted) return stopped(model);
         if (started) {

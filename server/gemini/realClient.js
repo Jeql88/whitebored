@@ -148,7 +148,7 @@ function createRealClient({ apiKey, model, embedModel = DEFAULT_EMBED_MODEL } = 
       }
       return (async function* replies() {
         try {
-          for await (const response of chunks) yield { text: response?.text ?? "" };
+          for await (const response of chunks) yield chunkOf(response);
         } catch (err) {
           throw normalizeStreamError(err, signal);
         }
@@ -178,4 +178,14 @@ function createRealClient({ apiKey, model, embedModel = DEFAULT_EMBED_MODEL } = 
 // Exported so a test can pin the faithfulness contract: a real Gemini 429 must
 // normalize to the same { status: 429, retryAfterMs? } shape the stub fakes and
 // the central module retries on.
-module.exports = { createRealClient, normalizeError, normalizeStreamError, retryAfterMsFrom, isDailyQuota, DEFAULT_EMBED_MODEL };
+// One streamed SDK response as the stub's chunk shape: { text, functionCalls? }.
+// A function-call chunk carries no prose; reading .text on it only logs a warning.
+function chunkOf(response) {
+  const calls = response?.functionCalls;
+  if (Array.isArray(calls) && calls.length) {
+    return { text: "", functionCalls: calls.map((c) => ({ name: c.name, args: c.args || {} })) };
+  }
+  return { text: response?.text ?? "" };
+}
+
+module.exports = { createRealClient, chunkOf, normalizeError, normalizeStreamError, retryAfterMsFrom, isDailyQuota, DEFAULT_EMBED_MODEL };

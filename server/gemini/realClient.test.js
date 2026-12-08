@@ -106,3 +106,22 @@ test("a stream failure that isn't a stop normalises like any other call", () => 
   const plain = new Error("boom");
   assert.equal(normalizeStreamError(plain), plain);
 });
+
+// --- function calls (slice 34) -------------------------------------------------------
+
+const { chunkOf } = require("./realClient");
+
+test("a streamed function call becomes the stub's chunk shape, with no prose read", () => {
+  const response = {
+    functionCalls: [{ id: "x1", name: "read_board", args: undefined }],
+    get text() {
+      throw new Error("text must not be read from a function-call chunk");
+    },
+  };
+  assert.deepEqual(chunkOf(response), { text: "", functionCalls: [{ name: "read_board", args: {} }] });
+});
+
+test("a streamed text chunk keeps its text", () => {
+  assert.deepEqual(chunkOf({ text: "Hello", functionCalls: undefined }), { text: "Hello" });
+  assert.deepEqual(chunkOf(undefined), { text: "" });
+});

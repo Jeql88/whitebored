@@ -279,9 +279,11 @@ const stubResponder = {
 
 test("asking for notes makes notes instead of describing them", async () => {
   let called = null;
+  const stub = createGeminiStub();
+  stub.enqueueFunctionCall("make_notes");
   const socket = chatSocket();
   registerChatHandlers(socket, {
-    responder: stubResponder,
+    responder: makeResponder(stub),
     makeNotes: async (boardId, opts) => {
       called = { boardId, opts };
       return { lines: [{ text: "a note" }, { text: "another" }] };
@@ -297,9 +299,11 @@ test("asking for notes makes notes instead of describing them", async () => {
 });
 
 test("asking for flashcards makes cards", async () => {
+  const stub = createGeminiStub();
+  stub.enqueueFunctionCall("make_flashcards");
   const socket = chatSocket();
   registerChatHandlers(socket, {
-    responder: stubResponder,
+    responder: makeResponder(stub),
     makeCards: async () => ({ cards: [{ id: "c1" }, { id: "c2" }, { id: "c3" }] }),
   });
 
@@ -344,15 +348,17 @@ test("a changed board is announced before the wait, an unchanged one is not", as
   );
 });
 
-test("without a maker wired, a make request still answers rather than failing", async () => {
-  // Degrade to the thing chat can always do, instead of erroring.
+test("without a maker wired, a tool the model calls says it can't, rather than failing", async () => {
+  const stub = createGeminiStub();
+  stub.enqueueFunctionCall("make_notes");
   const socket = chatSocket();
-  registerChatHandlers(socket, { responder: stubResponder });
+  registerChatHandlers(socket, { responder: makeResponder(stub) });
 
   await socket.fire("aiChatMessage", { boardId: "b1", text: "generate notes" });
 
   const reply = socket.emitted.find((e) => e.event === "aiChatReply");
-  assert.equal(reply.payload.message.text, "an answer");
+  assert.match(reply.payload.message.text, /can't/i);
+  assert.ok(!socket.emitted.some((e) => e.event === "aiChatError"));
 });
 
 test("an unknown slash command names the mistake and costs no model call", async () => {
@@ -1133,3 +1139,148 @@ test("after Clear chat no earlier turns are sent", async () => {
 
   assert.deepEqual(priorTurns(stub.calls[1]), []);
 });
+
+// --- function calling (slice 34) ----------------------------------------------------
+
+const jobSeams = (calls) => ({
+  makeNotes: async (boardId, opts) => {
+    calls.push("notes");
+    return { lines: [{ text: "a note" }] };
+  },
+  makeCards: async () => {
+    calls.push("cards");
+    return { cards: [{ id: "c1" }] };
+  },
+  forceRead: async () => {
+    calls.push("read");
+    return { entries: [{ segments: [{ text: "mitosis" }] }] };
+  },
+});
+
+test("the model is offered the four tools with every typed question", async () => {
+  const stub = createGeminiStub();
+  stub.enqueue(modelReply({ answer: "ok" }));
+  const socket = chatSocket();
+  registerChatHandlers(socket, { responder: makeResponder(stub) });
+
+  await socket.fire("aiChatMessage", { boardId: "b1", text: "hello" });
+
+  const names = stub.calls[0].config.tools.flatMap((t) => t.functionDeclarations.map((f) => f.name));
+  assert.deepEqual(names.sort(), ["make_flashcards", "make_notes", "open_practice", "read_board"]);
+});
+
+test("\"Turn this into study notes\" makes notes, showing the Notes chip's working state", async () => {
+  const stub = createGeminiStub();
+  stub.enqueueFunctionCall("make_notes");
+  const calls = [];
+  const socket = chatSocket();
+  registerChatHandlers(socket, { responder: makeResponder(stub), ...jobSeams(calls) });
+
+  await socket.fire("aiChatMessage", { boardId: "b1", text: "Turn this into study notes" });
+
+  assert.deepEqual(calls, ["notes"]);
+  const status = socket.emitted.find((e) => e.event === "aiChatStatus" && e.payload.job);
+  assert.equal(status.payload.job, "notes");
+  const reply = socket.emitted.find((e) => e.event === "aiChatReply").payload.message;
+  assert.equal(reply.artifact.kind, "notes");
+});
+
+test("\"quiz me on this\" makes flashcards, showing the Flashcards chip's working state", async () => {
+  const stub = createGeminiStub();
+  stub.enqueueFunctionCall("make_flashcards");
+  const calls = [];
+  const socket = chatSocket();
+  registerChatHandlers(socket, { responder: makeResponder(stub), ...jobSeams(calls) });
+
+  await socket.fire("aiChatMessage", { boardId: "b1", text: "quiz me on this" });
+
+  assert.deepEqual(calls, ["cards"]);
+  assert.equal(socket.emitted.find((e) => e.event === "aiChatStatus" && e.payload.job).payload.job, "cards");
+});
+
+test("\"have another look at my board\" has the browser re-read it, then reports", async () => {
+  const stub = createGeminiStub();
+  stub.enqueueFunctionCall("read_board");
+  const calls = [];
+  const socket = chatSocket();
+  registerChatHandlers(socket, { responder: makeResponder(stub), ...jobSeams(calls) });
+
+  await socket.fire("aiChatMessage", { boardId: "b1", text: "have another look at my board" });
+
+  // Ink is rasterized in the browser, so the server asks it to read.
+  const ask = socket.emitted.find((e) => e.event === "aiChatNeedsRead");
+  assert.deepEqual(ask.payload, { boardId: "b1", action: "read" });
+  assert.deepEqual(calls, []);
+
+  // The browser reads, then sends the same job back.
+  await socket.fire("aiChatAction", { boardId: "b1", action: "read", read: true });
+  assert.deepEqual(calls, ["read"]);
+  const reply = socket.emitted.find((e) => e.event === "aiChatReply").payload.message;
+  assert.match(reply.text, /found 1 pieces? of text/);
+  assert.equal(stub.calls.length, 1, "the report costs no second model call");
+});
+
+test("\"I want to practise\" opens the study page", async () => {
+  const stub = createGeminiStub();
+  stub.enqueueFunctionCall("open_practice");
+  const calls = [];
+  const socket = chatSocket();
+  registerChatHandlers(socket, { responder: makeResponder(stub), ...jobSeams(calls) });
+
+  await socket.fire("aiChatMessage", { boardId: "b1", text: "I want to practise" });
+
+  const nav = socket.emitted.find((e) => e.event === "aiChatNavigate");
+  assert.deepEqual(nav.payload, { boardId: "b1", to: "study" });
+  assert.ok(socket.emitted.some((e) => e.event === "aiChatReply"), "the request ends, so chat is not left waiting");
+  assert.deepEqual(calls, []);
+});
+
+test("\"What do my notes say about X?\" is answered and regenerates nothing", async () => {
+  const stub = createGeminiStub();
+  stub.enqueue(modelReply({ answer: "They say mitosis has four phases." }));
+  const calls = [];
+  const socket = chatSocket();
+  registerChatHandlers(socket, { responder: makeResponder(stub), ...jobSeams(calls) });
+
+  await socket.fire("aiChatMessage", { boardId: "b1", text: "What do my notes say about mitosis?" });
+
+  assert.deepEqual(calls, []);
+  const reply = socket.emitted.find((e) => e.event === "aiChatReply").payload.message;
+  assert.equal(reply.text, "They say mitosis has four phases.");
+});
+
+test("notes asked for in prose still go through the review card when words are unclear", async () => {
+  const stub = createGeminiStub();
+  stub.enqueueFunctionCall("make_notes");
+  const calls = [];
+  const socket = chatSocket();
+  registerChatHandlers(socket, {
+    responder: makeResponder(stub),
+    ...jobSeams(calls),
+    ...readingSeams(unsureReading()),
+  });
+
+  await socket.fire("aiChatMessage", { boardId: "b1", text: "write my notes please" });
+
+  assert.deepEqual(calls, [], "nothing is written before the review");
+  const reply = socket.emitted.find((e) => e.event === "aiChatReply").payload.message;
+  assert.equal(reply.artifact.kind, "review");
+});
+
+test("chips and slash commands make no model call", async () => {
+  const stub = createGeminiStub();
+  const calls = [];
+  const socket = chatSocket();
+  registerChatHandlers(socket, { responder: makeResponder(stub), ...jobSeams(calls) });
+
+  await socket.fire("aiChatAction", { boardId: "b1", action: "notes" });
+  await socket.fire("aiChatAction", { boardId: "b1", action: "cards" });
+  await socket.fire("aiChatMessage", { boardId: "b1", text: "/generate-notes" });
+  await socket.fire("aiChatMessage", { boardId: "b1", text: "/generate-flashcards" });
+  await socket.fire("aiChatMessage", { boardId: "b1", text: "/read-board" });
+  await socket.fire("aiChatMessage", { boardId: "b1", text: "/nonsense" });
+
+  assert.equal(stub.calls.length, 0);
+  assert.deepEqual(calls, ["notes", "cards", "notes", "cards", "read"]);
+});
+

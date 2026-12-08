@@ -36,6 +36,9 @@ class GeminiRateLimitError extends Error {
 //                                     arrive one at a time; with failAfter = n the
 //                                     stream throws `error` after n chunks (0 = a
 //                                     failure before the first chunk)
+//   stub.enqueueFunctionCall(name, args)
+//                                     queue a reply that calls a function (slice 34),
+//                                     streamed as one chunk { functionCalls: [...] }
 //   stub.calls                        every request the module handed the client
 //
 // generateStream(request, { signal }) honours the abort signal the way the real
@@ -90,8 +93,17 @@ function createGeminiStub() {
         );
       }
       if (step.kind === "error") throw step.value;
-      if (step.kind === "stream") return { text: step.chunks.join("") };
+      if (step.kind === "stream") {
+        const calls = step.chunks.flatMap((c) => (typeof c === "object" && c?.functionCalls) || []);
+        const text = step.chunks.map((c) => (typeof c === "string" ? c : c?.text ?? "")).join("");
+        return calls.length ? { text, functionCalls: calls } : { text };
+      }
       return step.value;
+    },
+
+    enqueueFunctionCall(name, args = {}) {
+      script.push({ kind: "stream", chunks: [{ functionCalls: [{ name, args }] }] });
+      return this;
     },
 
     enqueueStream(chunks, { failAfter, error } = {}) {
@@ -114,7 +126,7 @@ function createGeminiStub() {
       const chunks =
         step.kind === "stream"
           ? step.chunks
-          : [typeof step.value === "string" ? step.value : step.value?.text ?? ""];
+          : [typeof step.value === "string" ? step.value : step.value ?? ""];
       return (async function* replies() {
         for (let i = 0; i <= chunks.length; i += 1) {
           // Yield to the event loop between chunks, so a Stop sent while a reply
@@ -122,7 +134,7 @@ function createGeminiStub() {
           await new Promise((resolve) => setImmediate(resolve));
           if (signal?.aborted) throw abortError();
           if (step.failAfter === i) throw step.error;
-          if (i < chunks.length) yield { text: chunks[i] };
+          if (i < chunks.length) yield typeof chunks[i] === "string" ? { text: chunks[i] } : chunks[i];
         }
       })();
     },

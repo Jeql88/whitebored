@@ -136,6 +136,11 @@ function createChatResponder({ gemini, retrieve, documents } = {}) {
       throw err;
     }
 
+    // The model chose a tool (slice 34): the handler runs the job; nothing to show.
+    if (result.functionCall && !result.stopped) {
+      return { toolCall: { name: result.functionCall.name, args: result.functionCall.args || {} } };
+    }
+
     const message = await messageFor(result.text, { boardText, hits });
     if (result.stopped) message.stopped = true;
     return message;

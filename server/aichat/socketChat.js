@@ -7,7 +7,17 @@ const { needsReview, unclearEntries, countUnclear, applyCorrections } = require(
 const { contextTurns } = require("./history");
 
 // What a chip's turn says in the transcript. The client shows the same words.
-const CHIP_LABELS = { notes: "Write notes", cards: "Make flashcards" };
+const CHIP_LABELS = { notes: "Write notes", cards: "Make flashcards", read: "Read board" };
+
+// The model's tools (slice 34), each mapped to the job a chip runs. Practice is not
+// an AI job: it sends the browser to the study page.
+const TOOL_ACTIONS = {
+  make_notes: "notes",
+  make_flashcards: "cards",
+  read_board: "read",
+  open_practice: "practice",
+};
+const WORKING = { notes: "Writing your notes…", cards: "Making your flashcards…", read: "Reading your board…" };
 
 // The AI-chat Socket.IO channel (slice #13, D10) — the "Chat" tab's transport. It
 // wires the chat responder to a socket without the responder or its tests ever
@@ -119,7 +129,7 @@ function registerChatHandlers(socket, {
   const scopeOf = async (boardId) =>
     typeof loadScope === "function" ? loadScope(boardId).catch(() => null) : null;
 
-  const runJob = async (boardId, action, { elements, read } = {}) => {
+  const runJob = async (boardId, action, { elements, read, readFailed } = {}) => {
     const userId = socket.user?.userId;
 
     // Notes and flashcards work from what "From" selects: the board, documents, or
@@ -194,7 +204,58 @@ function registerChatHandlers(socket, {
       return;
     }
 
+    // Re-reading the board. Ink is rasterized in the browser, so unless the browser
+    // has just read it, ask it to; it sends this job back with read: true.
+    if (action === "read") {
+      if (!read) {
+        socket.emit("aiChatNeedsRead", { boardId, action });
+        return;
+      }
+      socket.emit("aiChatStatus", { boardId, status: "reading", message: "Reading your board…" });
+      const fresh = typeof forceRead === "function"
+        ? await forceRead(boardId, { elements, readFailed: readFailed === true, userId }).catch((e) => ({ error: e }))
+        : null;
+      const words = fresh?.error
+        ? null
+        : (fresh?.entries || []).flatMap((e) => e.segments || [])
+            .filter((sg) => String(sg?.text || "").trim()).length;
+      await reply(boardId, {
+        role: "assistant",
+        text: fresh?.error
+          ? "I could not read the board just now. Your previous reading is still in use."
+          : words
+            ? `I read your board and found ${words} pieces of text. Ask me anything about it, or tap Notes.`
+            : "I read your board but could not make out any writing. Try writing a little larger.",
+        source: FROM_BOARD,
+      });
+      return;
+    }
+
     return false; // no maker wired for this action
+  };
+
+  // A function the model called (slice 34): the same job its chip runs, with the
+  // chip's working state, so asking in words and tapping behave the same.
+  const runTool = async (boardId, toolCall, { elements } = {}) => {
+    const action = TOOL_ACTIONS[toolCall?.name];
+    if (action === "practice") {
+      socket.emit("aiChatNavigate", { boardId, to: "study" });
+      await reply(boardId, {
+        role: "assistant",
+        text: "Opening your flashcards so you can practise.",
+        source: { bucket: "general", label: "practice", addableToNotes: false },
+      });
+      return;
+    }
+    if (action) {
+      socket.emit("aiChatStatus", { boardId, status: "working", job: action, message: WORKING[action] });
+      if ((await runJob(boardId, action, { elements })) !== false) return;
+    }
+    await reply(boardId, {
+      role: "assistant",
+      text: "I can't do that here yet — try the chips below instead.",
+      source: { bucket: "general", label: "general knowledge", addableToNotes: false },
+    });
   };
 
   // A chip. It names its job outright, so nothing is parsed — a chip can never be
@@ -203,11 +264,13 @@ function registerChatHandlers(socket, {
     const { boardId, action, elements, read } = payload;
     if (!boardId || typeof boardId !== "string") return;
     if (!(await allowedOn(boardId))) return;
-    if (action !== "notes" && action !== "cards") {
+    if (!CHIP_LABELS[action]) {
       socket.emit("aiChatError", { boardId, error: "unknown_action" });
       return;
     }
-    await save(boardId, { role: "user", text: CHIP_LABELS[action] });
+    // read: true is the browser resuming a job after reading the board; the
+    // request that started it is already saved.
+    if (read !== true) await save(boardId, { role: "user", text: CHIP_LABELS[action] });
     try {
       const ran = await runJob(boardId, action, { elements, read: read === true });
       if (ran === false) socket.emit("aiChatError", { boardId, error: "not_configured" });
@@ -299,24 +362,9 @@ function registerChatHandlers(socket, {
 
       // An explicit re-read is its own outcome: the user asked for the board to be
       // looked at again, so report what was found rather than silently answering.
+      // The browser has already read the board for /read-board.
       if (action === "read") {
-        socket.emit("aiChatStatus", { boardId, status: "reading", message: "Reading your board…" });
-        const fresh = typeof forceRead === "function"
-          ? await forceRead(boardId, { elements, readFailed: readFailed === true, userId: socket.user?.userId }).catch((e) => ({ error: e }))
-          : null;
-        const words = fresh?.error
-          ? null
-          : (fresh?.entries || []).flatMap((e) => e.segments || [])
-              .filter((sg) => String(sg?.text || "").trim()).length;
-        await reply(boardId, {
-          role: "assistant",
-          text: fresh?.error
-            ? "I could not read the board just now. Your previous reading is still in use."
-            : words
-              ? `I read your board and found ${words} pieces of text. Ask me anything about it, or tap Notes.`
-              : "I read your board but could not make out any writing. Try writing a little larger.",
-          source: FROM_BOARD,
-        });
+        await runJob(boardId, "read", { elements, read: true, readFailed: readFailed === true });
         return;
       }
 
@@ -352,8 +400,8 @@ function registerChatHandlers(socket, {
         }
       }
 
-      // Acting on the board is a different job from answering about it. Without a
-      // maker wired, fall through and answer — the one thing chat can always do.
+      // A slash command names its job outright: no model call. Without a maker
+      // wired, fall through and answer — the one thing chat can always do.
       if ((action === "notes" || action === "cards")
           && (await runJob(boardId, action, { elements })) !== false) {
         return;
@@ -400,6 +448,11 @@ function registerChatHandlers(socket, {
         });
       } finally {
         if (streams.get(boardId) === controller) streams.delete(boardId);
+      }
+      // Prose that asks for a job comes back as a function call (slice 34).
+      if (message?.toolCall) {
+        await runTool(boardId, message.toolCall, { elements });
+        return;
       }
       await reply(boardId, message);
     } catch (err) {

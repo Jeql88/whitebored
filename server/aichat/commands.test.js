@@ -34,24 +34,13 @@ test("an unknown slash command is reported, not silently answered", () => {
   assert.equal(r.attempted, "/generat-notes");
 });
 
-test("prose works without knowing the commands", () => {
-  assert.equal(parseCommand("generate notes from my board").action, "notes");
-  assert.equal(parseCommand("make me some flashcards").action, "cards");
-  assert.equal(parseCommand("re-read the board").action, "read");
-});
-
-test("cards beat notes when a message names both", () => {
-  assert.equal(parseCommand("make flashcards from my notes").action, "cards");
-});
-
-test("a question about an artifact is answered, never acted on", () => {
-  // The rule that protects the user's work: naming "notes" is not asking for
-  // them to be rewritten.
+test("prose is left to the model, however it is phrased", () => {
+  // Slice 34: no regex guesses. The model reads the message with its tools.
   for (const msg of [
+    "generate notes from my board",
+    "make me some flashcards",
+    "re-read the board",
     "what do my notes say?",
-    "how many flashcards do I have",
-    "are my notes any good",
-    "why does this note mention mitosis?",
   ]) {
     assert.equal(parseCommand(msg).action, "answer", msg);
   }

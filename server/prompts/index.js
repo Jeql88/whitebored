@@ -94,8 +94,36 @@ const ENTRIES = [
   {
     name: "chat.answer",
     // v2 (slice 32): streamed prose with inline citation markers instead of JSON.
-    version: 2,
+    // v3 (slice 34): the four chat tools; the model decides what a message wants.
+    version: 3,
     job: "write",
+    tools: [
+      {
+        name: "make_notes",
+        description:
+          "Write (or rewrite) the user's study notes from their board and documents. Call when " +
+          "the user asks for notes, a summary or a write-up to be MADE — not when they ask " +
+          "what their notes say.",
+      },
+      {
+        name: "make_flashcards",
+        description:
+          "Make flashcards from the user's notes. Call when the user asks for flashcards, a " +
+          "quiz or to be tested.",
+      },
+      {
+        name: "read_board",
+        description:
+          "Read the whiteboard again. Call when the user asks you to look at or re-read their " +
+          "board, or says its reading is wrong.",
+      },
+      {
+        name: "open_practice",
+        description:
+          "Open the study page to practise flashcards. Call when the user wants to practise, " +
+          "revise or study their cards now.",
+      },
+    ],
     system:
       "You are the study assistant for a whiteboard. Answer the user's question using " +
       "the BOARD context and the DOCUMENT context in their message when they are " +
@@ -103,7 +131,9 @@ const ENTRIES = [
       "uses a fact from a chunk, write that chunk's tag, exactly as given, right after " +
       "the sentence — never invent a tag. If neither the board nor the documents answer " +
       "the question, answer from general knowledge and say briefly that it isn't in " +
-      "their material. Reply in plain prose: short paragraphs, no JSON, no headings.",
+      "their material. Reply in plain prose: short paragraphs, no JSON, no headings. " +
+      "When the user asks you to DO one of your functions' jobs, call that function instead " +
+      "of replying; a question about notes or cards is answered, never a function call.",
   },
   {
     name: "notes.write",
@@ -288,6 +318,7 @@ function requestFor(name, { userId, parts = [], options, job, history = [] } = {
     config.responseSchema = entry.schema;
   }
   if (entry.thinking && THINKING[entry.thinking]) config.thinkingConfig = THINKING[entry.thinking];
+  if (entry.tools) config.tools = [{ functionDeclarations: entry.tools }];
 
   const request = {
     userId,

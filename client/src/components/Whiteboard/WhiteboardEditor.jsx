@@ -72,6 +72,9 @@ function reconcileElements(local = [], incoming = []) {
 export default function WhiteboardEditor() {
   const { id: whiteboardId } = useParams();
   const navigate = useNavigate();
+  // Socket handlers are registered once per board; the ref keeps navigate current.
+  const navigateRef = useRef(navigate);
+  navigateRef.current = navigate;
   const [searchParams, setSearchParams] = useSearchParams();
   const { theme, toggleTheme } = useTheme();
 
@@ -521,6 +524,16 @@ export default function WhiteboardEditor() {
       if (boardId === whiteboardId && typeof text === "string") setAiStreaming(text);
     };
     socket.on("aiChatDelta", onDelta);
+    // A tool the model chose (slice 34) shows the same working state as its chip.
+    const onStatus = ({ boardId, job }) => {
+      if (boardId === whiteboardId && (job === "notes" || job === "cards")) setAiJob(job);
+    };
+    // "I want to practise": the model asked for the study page.
+    const onNavigate = ({ boardId, to }) => {
+      if (boardId === whiteboardId && to === "study") navigateRef.current(`/whiteboard/${whiteboardId}/study`);
+    };
+    socket.on("aiChatStatus", onStatus);
+    socket.on("aiChatNavigate", onNavigate);
     socket.on("aiChatReply", onReply);
     socket.on("aiChatError", onError);
     socket.on("aiChatNeedsRead", onNeedsRead);
@@ -558,6 +571,8 @@ export default function WhiteboardEditor() {
       socket.off("aiChatCleared", onCleared);
       socket.off("aiChatScope", onScope);
       socket.off("aiChatDelta", onDelta);
+      socket.off("aiChatStatus", onStatus);
+      socket.off("aiChatNavigate", onNavigate);
       socket.off("aiChatReply", onReply);
       socket.off("aiChatError", onError);
       socket.off("aiChatNeedsRead", onNeedsRead);
