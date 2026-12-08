@@ -55,34 +55,17 @@
 const { reconcile } = require("../regeneration");
 const { freshSchedule } = require("./sm2");
 const { verifyCard, verifyDocumentCard, cardSourceText } = require("./verify");
-const { listSchema, parseList } = require("../gemini/jsonList");
+const { requestFor, readList } = require("../prompts");
 
 const DEFAULT_DECK = "notes";
 
-// Grounding fence appended to the card prompt: the notes are the only source, the
-// output schema is fixed, nothing may be invented. Mirrors notes' SCHEMA_FENCE tone.
-// The exact wording is server-side grounding and is never asserted in tests (tests
-// assert on the RESULT); it must forbid inventing anything not in the notes.
-const CARD_FENCE =
-  "Write study flashcards from the notes below. Use ONLY these notes as source — " +
-  "never add facts, terms, or topics not present in them. One card per distinct " +
-  "point. Return ONLY JSON: an array of cards, each " +
-  '{ "question": string, "answer": string, "sourceElementIds": string[] }. ' +
-  "sourceElementIds MUST be copied from the note line the card is drawn from, so " +
-  "each card links back to the shape it came from.";
+// The prompts ("cards.fromNotes", "cards.fromDocuments") live in the prompts
+// module: the notes are the only source and nothing may be invented.
 
 // The document deck (overhaul slice 46): cards from the document lines in the
 // notes, each citing the page its line cites. Kept apart from the notes deck,
 // which stays shapes-only so every card in it can be shown on the board.
 const DOCUMENT_DECK = "document";
-
-const DOCUMENT_CARD_FENCE =
-  "Write study flashcards from the notes below. Use ONLY these notes as source — " +
-  "never add facts, terms, or topics not present in them. One card per distinct " +
-  "point. Each note is tagged [docId=<id> page=<n>], the document page it came " +
-  'from. Return ONLY JSON: an array of cards, each { "question": string, ' +
-  '"answer": string, "docId": string, "page": integer }, with docId and page ' +
-  "copied from the tag of the note the card is drawn from.";
 
 function documentSourceText(notes) {
   const lines = notes && Array.isArray(notes.lines) ? notes.lines : [];
@@ -111,8 +94,12 @@ function questionFingerprint(card) {
 // Accepts a bare array or an object wrapping a `cards` array (models vary).
 // An unreadable reply throws rather than yielding [] — an empty deck reported as
 // success spends a model call and tells the user nothing about why.
-function parseCards(text) {
-  return parseList(text, { key: "cards" });
+function parseCards(text, deck) {
+  return readList(promptFor(deck), text, { key: "cards" });
+}
+
+function promptFor(deck) {
+  return deck === DOCUMENT_DECK ? "cards.fromDocuments" : "cards.fromNotes";
 }
 
 // Normalize a raw model card into the card body (schedule + id are added later). A
@@ -174,35 +161,8 @@ async function textOf(result) {
 }
 
 function buildRequest(userId, notes, deck) {
-  const isDocs = deck === DOCUMENT_DECK;
-  const source = isDocs ? documentSourceText(notes) : cardSourceText(notes);
-  const fields = isDocs
-    ? {
-        question: { type: "string" },
-        answer: { type: "string" },
-        docId: { type: "string" },
-        page: { type: "integer" },
-      }
-    : {
-        question: { type: "string" },
-        answer: { type: "string" },
-        sourceElementIds: { type: "array", items: { type: "string" } },
-      };
-  return {
-    userId,
-    contents: [
-      {
-        role: "user",
-        parts: [{ text: isDocs ? DOCUMENT_CARD_FENCE : CARD_FENCE }, { text: `Notes:\n${source}` }],
-      },
-    ],
-    config: {
-      responseMimeType: "application/json",
-      // Pin the envelope: a JSON mime type constrains that the reply IS json, not
-      // its shape, and a reframed envelope parsed as "no cards".
-      responseSchema: listSchema(fields, ["question", "answer"]),
-    },
-  };
+  const source = deck === DOCUMENT_DECK ? documentSourceText(notes) : cardSourceText(notes);
+  return requestFor(promptFor(deck), { userId, parts: [{ text: `Notes:\n${source}` }] });
 }
 
 // --- relationship cards from the diagram (story 37) ------------------------------
@@ -295,7 +255,7 @@ function createCardsGenerator({ gemini, userId: defaultUserId } = {}) {
     // cards, same as a malformed reply.
     const request = buildRequest(userId, notes, deck);
     const result = await gemini.generate(request);
-    const rawCards = parseCards(await textOf(result));
+    const rawCards = parseCards(await textOf(result), deck);
     if (deck === DOCUMENT_DECK) return documentDeck({ rawCards, notes, boardId, prior });
     const source = cardSourceText(notes);
 

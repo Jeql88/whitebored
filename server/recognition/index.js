@@ -20,6 +20,6 @@
 // without GEMINI_API_KEY, reading degrades to "not configured".
 
 const { groupCrops } = require("./grouping");
-const { createRecognizer, SCHEMA_INSTRUCTION } = require("./recognize");
+const { createRecognizer } = require("./recognize");
 
-module.exports = { groupCrops, createRecognizer, SCHEMA_INSTRUCTION };
+module.exports = { groupCrops, createRecognizer };

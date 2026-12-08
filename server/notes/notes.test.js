@@ -195,11 +195,13 @@ test("note type selects the prompt template only; all types feed the same line s
     process.lines.map((l) => ({ text: l.text, kind: l.kind })),
     freeform.lines.map((l) => ({ text: l.text, kind: l.kind }))
   );
-  // The prompt sent to the model actually differed per type (template selection).
+  // The prompt sent to the model actually differed per type (template selection),
+  // and it is the system instruction that differs, never the material.
   assert.notEqual(
-    JSON.stringify(stubA.calls[0].contents),
-    JSON.stringify(stubB.calls[0].contents)
+    stubA.calls[0].config.systemInstruction,
+    stubB.calls[0].config.systemInstruction
   );
+  assert.deepEqual(stubA.calls[0].contents, stubB.calls[0].contents);
 });
 
 test("all four note types are known prompt templates", () => {
@@ -208,21 +210,31 @@ test("all four note types are known prompt templates", () => {
   }
 });
 
-test("an unknown kind degrades to key-point rather than dropping the line", async () => {
+test("a line that breaks the reply schema is dropped, and the rest are kept (slice 30)", async () => {
+  // The schema pins `kind` to NOTE_KINDS, so the model is held to it; a line that
+  // still arrives outside it is dropped and logged rather than guessed at.
   const stub = createGeminiStub();
   stub.enqueue(
     modelResponse([
       { text: "budget item", kind: "nonsense", sourceElementIds: ["f0"] },
+      { text: "budget review", kind: "key-point", sourceElementIds: ["f0"] },
     ])
   );
   const gen = makeGenerator(stub);
 
-  const record = await gen.generate({
-    transcription: transcription("budget item review"),
-    boardId: "b1",
-  });
+  const warn = console.warn;
+  console.warn = () => {};
+  let record;
+  try {
+    record = await gen.generate({
+      transcription: transcription("budget item review"),
+      boardId: "b1",
+    });
+  } finally {
+    console.warn = warn;
+  }
 
-  assert.equal(record.lines[0].kind, "key-point");
+  assert.deepEqual(record.lines.map((l) => l.text), ["budget review"]);
   assert.ok(NOTE_KINDS.includes(record.lines[0].kind));
 });
 
@@ -265,8 +277,8 @@ test("a model reply wrapped or fenced differently is still read, not discarded",
 
 test("a throttled (deferred) generation still resolves to a record (story 56)", async () => {
   const stub = createGeminiStub();
-  stub.enqueue(modelResponse([{ text: "first note", sourceElementIds: ["f0"] }]));
-  stub.enqueue(modelResponse([{ text: "queued note", sourceElementIds: ["f0"] }]));
+  stub.enqueue(modelResponse([{ text: "first note", kind: "key-point", sourceElementIds: ["f0"] }]));
+  stub.enqueue(modelResponse([{ text: "queued note", kind: "key-point", sourceElementIds: ["f0"] }]));
 
   const clock = createFakeClock();
   const gemini = createGemini({

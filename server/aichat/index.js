@@ -44,18 +44,10 @@ const DEFAULT_CONTEXT_K = 6;
 // allowed to disclaim the material and answer from general knowledge. The wording is
 // server-side grounding and is never asserted in tests (tests assert on the RESULT);
 // what matters is the JSON contract the parser reads back.
-const SYSTEM_FENCE =
-  "You are the study assistant for a whiteboard. Answer the user's question using " +
-  "the BOARD context and the DOCUMENT context below when they are relevant. " +
-  "If a fact comes from a document chunk, cite it with that chunk's docId and page. " +
-  "If the answer is in NEITHER the board nor the documents, you MUST set " +
-  "notInMaterial to true and answer from general knowledge — never pretend an " +
-  'unsupported fact came from the material. Return ONLY JSON: { "answer": string, ' +
-  '"citation"?: { "docId": string, "page": number }, "notInMaterial"?: boolean }.';
+const { requestFor, checkReply } = require("../prompts");
 
-// Pull the JSON text out of a central-module result. { status:"ok", response } now,
-// or { status:"deferred", done } when throttled — await the working state so the
-// chat still answers on a busy moment (story 56). Mirrors notes/index.js's textOf.
+// The answering prompt is "chat.answer" in the prompts module.
+
 async function textOf(result) {
   const settled = result.status === "deferred" ? await result.done : result;
   const response = settled.response;
@@ -70,8 +62,12 @@ function parseReply(text) {
   try {
     obj = JSON.parse(text);
   } catch {
+    checkReply("chat.answer", undefined);
     return { answer: "" };
   }
+  // Checked against the schema and logged when it fails; what is usable is still
+  // read below, so a slip in an optional field never costs the whole answer.
+  checkReply("chat.answer", obj);
   if (!obj || typeof obj !== "object") return { answer: "" };
   const answer = typeof obj.answer === "string" ? obj.answer.trim() : "";
   const out = { answer };
@@ -95,25 +91,16 @@ function buildRequest({ userId, question, boardText, hits, model }) {
           .map((h) => `[docId:${h.docId} page:${h.page}] ${h.text}`)
           .join("\n")
       : "(no documents)";
-  return {
+  return requestFor("chat.answer", {
     userId,
-    contents: [
-      {
-        role: "user",
-        parts: [
-          { text: SYSTEM_FENCE },
-          { text: `BOARD context:\n${boardBlock}` },
-          { text: `DOCUMENT context:\n${docBlock}` },
-          { text: `Question:\n${question}` },
-        ],
-      },
-    ],
-    // Answering is a text job: the fallback order leads with a stronger model,
-    // and `model` honours an explicit choice by the user.
-    job: "write",
+    // `model` honours an explicit choice by the user.
     model,
-    config: { responseMimeType: "application/json" },
-  };
+    parts: [
+      { text: `BOARD context:\n${boardBlock}` },
+      { text: `DOCUMENT context:\n${docBlock}` },
+      { text: `Question:\n${question}` },
+    ],
+  });
 }
 
 function createChatResponder({ gemini, retrieve, documents } = {}) {

@@ -13,10 +13,10 @@
 // This module makes the shape enforceable rather than merely requested, and makes
 // an unusable reply loud rather than empty:
 //
-//   listSchema(itemProperties, required)  → a responseSchema pinning an array
 //   parseList(text, { key })              → items, or throws UnusableReply
 //
-// Callers keep their own prompts and item shapes; what they share is the envelope.
+// The schemas themselves live with their prompts (server/prompts), which uses this
+// to unwrap the list before checking each item against the schema.
 
 // Thrown when the model replied but nothing usable could be read out of it. The
 // caller turns this into an honest error — "the AI returned something we could not
@@ -27,16 +27,6 @@ class UnusableReply extends Error {
     this.name = "UnusableReply";
     this.unusableReply = true;
   }
-}
-
-// A responseSchema for a top-level ARRAY of objects. Passing this alongside
-// responseMimeType makes the envelope a constraint the API enforces, instead of a
-// request in the prompt that the model reframes at will.
-function listSchema(properties, required = []) {
-  return {
-    type: "array",
-    items: { type: "object", properties, required },
-  };
 }
 
 // Read a list out of whatever the model returned.
@@ -90,4 +80,4 @@ function parseList(text, { key } = {}) {
   throw new UnusableReply("it contained no list");
 }
 
-module.exports = { listSchema, parseList, UnusableReply };
+module.exports = { parseList, UnusableReply };

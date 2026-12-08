@@ -20,40 +20,21 @@ const {
   diffOf,
   resolveConcept,
   needsConfirmation,
-  SOURCES,
-  DIFFICULTIES,
-  FORMATS,
 } = require("./index");
 
 // The model returns a diff, not a scope: it may only express what to CHANGE, and
 // anything it invents outside this schema is dropped by applyDiff.
-const SCOPE_FENCE =
-  "You turn a study request into a scope diff. Reply with JSON only: " +
-  '{ "source"?: ' +
-  SOURCES.map((s) => `"${s}"`).join(" | ") +
-  ', "count"?: number, "difficulty"?: ' +
-  DIFFICULTIES.map((d) => `"${d}"`).join(" | ") +
-  ', "format"?: ' +
-  FORMATS.map((f) => `"${f}"`).join(" | ") +
-  ', "range"?: { "kind": "all" } | { "kind": "pages", "from": number, "to": number } ' +
-  '| { "kind": "concept", "phrase": string } }. ' +
-  "Include ONLY fields the message actually changes. If it changes nothing, reply {}. " +
-  "Use a concept range when the user names material by topic rather than by page.";
+const { requestFor, checkReply } = require("../prompts");
+
+// The prompt is "scope.diff" in the prompts module.
 
 function buildRequest(userId, message, scope) {
-  return {
+  return requestFor("scope.diff", {
     userId,
-    config: { responseMimeType: "application/json" },
-    contents: [
-      SCOPE_FENCE,
-      `Current scope: ${JSON.stringify(scope)}`,
-      `Message: ${message}`,
-    ].join("\n\n"),
-  };
+    parts: [{ text: `Current scope: ${JSON.stringify(scope)}` }, { text: `Message: ${message}` }],
+  });
 }
 
-// Pull JSON text out of a central-module result: { status:"ok" } now, or the
-// deferred working state when throttled (story 56). Mirrors coverage/notes.
 async function textOf(result) {
   const settled = result.status === "deferred" ? await result.done : result;
   const response = settled.response;
@@ -64,6 +45,7 @@ async function textOf(result) {
 function parseDiff(text) {
   try {
     const parsed = JSON.parse(text);
+    checkReply("scope.diff", parsed);
     return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : null;
   } catch {
     return null;
@@ -120,4 +102,4 @@ function createScopeParser({ gemini } = {}) {
   return { parse };
 }
 
-module.exports = { createScopeParser, SCOPE_FENCE };
+module.exports = { createScopeParser };

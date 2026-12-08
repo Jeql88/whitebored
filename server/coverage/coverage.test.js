@@ -23,7 +23,6 @@ const {
   createCoverage,
   topicFingerprint,
   reconcileTopics,
-  TOPIC_EXTRACT_FENCE,
 } = require("./index");
 
 // A document record as the document store's get(docId) returns it (D13): a page

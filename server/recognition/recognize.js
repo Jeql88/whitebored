@@ -40,20 +40,10 @@
 // pathological board still splits rather than exceeding the request limit outright.
 const MAX_CROPS_PER_REQUEST = 100;
 
-const SCHEMA_INSTRUCTION =
-  "You are transcribing handwriting and diagram labels from images. " +
-  "Each image is tagged with a cropId. Return ONLY a JSON array, one entry per " +
-  'image: { "cropId": string, "segments": [ { "text": string, "uncertain": boolean } ] }. ' +
-  "Use the cropId exactly as given. Include an entry for every cropId you were shown. " +
-  // The user reviews the NOTES, not the raw reading, so hedging on a smudged
-  // letter helps nobody: read messy handwriting the way a person would, using the
-  // surrounding words to settle an ambiguous one. What must not happen is
-  // inventing CONTENT that is not on the board — that is the line that matters,
-  // and it is still absolute.
-  "Read messy handwriting as a careful human reader would: use surrounding " +
-  "context to resolve an ambiguous letter or word rather than hedging. Omit a " +
-  "cropId entirely only if there is genuinely nothing legible in it. " +
-  "Read only what is drawn; never invent, summarize, or add anything.";
+const { requestFor, checkReply } = require("../prompts");
+
+// The reading prompt is "board.read" in the prompts module, with minimal thinking:
+// reading handwriting is perception, not reasoning. never invent, summarize, or add anything.";
 
 // Turn a failure into something worth showing a person. The raw Gemini error is a
 // wall of JSON quoting quota metrics and doc links; shown in a toast it tells the
@@ -132,7 +122,7 @@ function indexUnder(out, key, value) {
 // to parse as "no crop ids matched", so each crop read back empty while the call
 // itself reported success — a silently blank transcription. Unwrap the common
 // envelopes instead: the reading is there, only the packaging differs.
-function parseBatch(text) {
+function parseBatch(text, nested = false) {
   let obj;
   try {
     obj = JSON.parse(text);
@@ -142,6 +132,9 @@ function parseBatch(text) {
     return {};
   }
   if (!obj || typeof obj !== "object") return {};
+  // Checked against the schema and logged; the envelopes below are still unwrapped,
+  // because a drifted envelope holds a perfectly good reading.
+  if (!nested) checkReply("board.read", obj);
 
   const out = {};
 
@@ -159,12 +152,12 @@ function parseBatch(text) {
     // A container key holding the real map/list — recurse into it once.
     if (!key.startsWith("crop-") && value && typeof value === "object" && !Array.isArray(value)
         && Object.keys(value).some((k) => k.startsWith("crop-"))) {
-      Object.assign(out, parseBatch(JSON.stringify(value)));
+      Object.assign(out, parseBatch(JSON.stringify(value), true));
       continue;
     }
     if (!key.startsWith("crop-") && Array.isArray(value)
         && value.some((v) => v && typeof v === "object" && (v.cropId || v.crop_id))) {
-      Object.assign(out, parseBatch(JSON.stringify(value)));
+      Object.assign(out, parseBatch(JSON.stringify(value), true));
       continue;
     }
     indexUnder(out, key, value);
@@ -187,44 +180,14 @@ function inlineDataOf(dataUrl) {
 }
 
 function buildRequest(userId, inkCrops, model) {
-  const parts = [{ text: SCHEMA_INSTRUCTION }];
+  const parts = [];
   for (const crop of inkCrops) {
     parts.push({ text: `cropId: ${crop.cropId}` });
     parts.push({ inlineData: inlineDataOf(crop.image) });
   }
-  // Pin the reply shape with a responseSchema rather than trusting the prompt.
-  // A JSON mime type alone constrains only that the reply IS json, not its shape,
-  // and the envelope drifted between calls. An ARRAY of per-crop readings is used
-  // because a schema cannot describe an object whose KEYS are dynamic cropIds;
-  // parseBatch indexes it back by cropId.
-  return {
-    userId,
-    contents: [{ role: "user", parts }],
-    config: {
-      responseMimeType: "application/json",
-      responseSchema: {
-        type: "array",
-        items: {
-          type: "object",
-          properties: {
-            cropId: { type: "string" },
-            segments: {
-              type: "array",
-              items: {
-                type: "object",
-                properties: {
-                  text: { type: "string" },
-                  uncertain: { type: "boolean" },
-                },
-                required: ["text"],
-              },
-            },
-          },
-          required: ["cropId", "segments"],
-        },
-      },
-    },
-  };
+  // The reply shape is pinned by the prompt's responseSchema: an ARRAY of per-crop
+  // readings, which parseBatch indexes back by cropId.
+  return requestFor("board.read", { userId, model, parts });
 }
 
 // A crop's identity for caching: the ink itself, not its id. A cropId is derived
@@ -396,4 +359,4 @@ function createRecognizer({ gemini, userId: defaultUserId } = {}) {
   return { recognize };
 }
 
-module.exports = { createRecognizer, SCHEMA_INSTRUCTION };
+module.exports = { createRecognizer };

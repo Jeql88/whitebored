@@ -54,20 +54,9 @@ const { reconcile } = require("../regeneration");
 // about it) rather than scattered through the code.
 const DEFAULT_COVERAGE_THRESHOLD = 0.7;
 
-// Grounding fence for the topic-extraction prompt. Server-side grounding, never
-// asserted in tests (tests assert on the RESULT). The topic list is the stable
-// denominator, so the model is told to produce a compact, non-overlapping set with a
-// page range for each — the citation the gap will carry.
-const TOPIC_EXTRACT_FENCE =
-  "You are indexing a source document into the distinct TOPICS it teaches, so a " +
-  "student can later see which topics their own notes cover and which they missed. " +
-  "Extract a compact, non-overlapping list of the document's main topics in reading " +
-  "order. Return ONLY JSON: an array of topics, each " +
-  '{ "label": string (a short topic name), ' +
-  '"pageStart": number (1-based first page the topic appears on), ' +
-  '"pageEnd": number (1-based last page) }. ' +
-  "Prefer a handful of substantial topics over many trivial ones; every topic MUST " +
-  "carry a page range drawn from the document.";
+// The topic-extraction prompt is "coverage.topics" in the prompts module. The topic
+// list is the stable denominator, so the model is asked for a compact,
+// non-overlapping set with a page range for each — the citation a gap will carry.
 
 // The fingerprint that identifies a topic across re-runs: its label, normalized
 // (trimmed + lowercased). Two reports naming the same topic are "the same topic" even
@@ -102,12 +91,12 @@ function documentText(pages) {
 // Parse the model's JSON into a raw topic array. A malformed reply must not crash the
 // pass — it yields no topics (degrade gracefully on the foreseen). Accepts a bare
 // array or an object wrapping `topics`. Mirrors fact-check's parseDiscrepancies.
-const { listSchema, parseList } = require("../gemini/jsonList");
+const { requestFor, readList } = require("../prompts");
 
 // An unreadable reply throws rather than yielding [] — "no topics found" and "the
 // reply was unreadable" are different answers and must not look identical.
 function parseTopics(text) {
-  return parseList(text, { key: "topics" });
+  return readList("coverage.topics", text, { key: "topics" });
 }
 
 // Normalize a raw model topic into a stored topic. A topic missing a label or a valid
@@ -136,22 +125,10 @@ async function textOf(result) {
 }
 
 function buildTopicRequest(userId, pages) {
-  return {
+  return requestFor("coverage.topics", {
     userId,
-    contents: [
-      {
-        role: "user",
-        parts: [
-          { text: TOPIC_EXTRACT_FENCE },
-          { text: `DOCUMENT:\n${documentText(pages)}` },
-        ],
-      },
-    ],
-    config: {
-      responseMimeType: "application/json",
-      responseSchema: listSchema({ topic: { type: "string" } }, ["topic"]),
-    },
-  };
+    parts: [{ text: `DOCUMENT:\n${documentText(pages)}` }],
+  });
 }
 
 // Reconcile freshly-judged topics against the prior report so each topic keeps its
@@ -344,6 +321,5 @@ module.exports = {
   createCoverageFromDeps,
   topicFingerprint,
   reconcileTopics,
-  TOPIC_EXTRACT_FENCE,
   DEFAULT_COVERAGE_THRESHOLD,
 };
