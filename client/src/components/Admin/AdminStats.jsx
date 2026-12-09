@@ -1,13 +1,15 @@
 import React, { useEffect, useState } from "react";
 import { Users, Layout, MessageSquare, Radio } from "lucide-react";
 import { getAdminStats } from "../../api/admin";
+import Skeleton from "../ui/Skeleton";
 
-function StatCard({ icon: Icon, label, value, color = "text-brand-600" }) {
+function StatCard({ icon, label, value, color = "text-brand-600" }) {
+  const StatIcon = icon;
   return (
     <div className="rounded-card border border-[var(--surface-border)] bg-[var(--surface-card)] p-5">
       <div className="flex items-center gap-3">
-        <div className={`rounded-lg bg-brand-50 p-2.5 dark:bg-brand-600/15 ${color}`}>
-          <Icon size={20} />
+        <div className={`rounded-control bg-brand-50 p-2.5 dark:bg-brand-600/15 ${color}`}>
+          <StatIcon size={20} />
         </div>
         <div>
           <p className="text-2xl font-bold text-[var(--surface-text)]">
@@ -30,7 +32,24 @@ export default function AdminStats() {
       .finally(() => setLoading(false));
   }, []);
 
-  if (loading) return <div className="text-sm text-[var(--surface-muted)]">Loading…</div>;
+  if (loading)
+    return (
+      <div role="status" aria-label="Loading analytics" className="space-y-6">
+        <Skeleton className="h-5 w-28" />
+        <div className="grid grid-cols-2 gap-4 lg:grid-cols-3">
+          {Array.from({ length: 5 }, (_, i) => (
+            <div key={i} className="flex items-center gap-3 rounded-card border border-[var(--surface-border)] bg-[var(--surface-card)] p-5">
+              <Skeleton className="h-10 w-10 rounded-control" />
+              <div className="flex-1 space-y-1.5">
+                <Skeleton className="h-6 w-12" />
+                <Skeleton className="h-3 w-24" />
+              </div>
+            </div>
+          ))}
+        </div>
+        <Skeleton className="h-48 w-full rounded-card" />
+      </div>
+    );
   if (!stats || stats.error) return <div className="text-sm text-red-500">Failed to load stats.</div>;
 
   const maxDay = Math.max(1, ...(stats.dailyBoards || []).map((d) => d.count));
@@ -61,7 +80,7 @@ export default function AdminStats() {
                 className="w-full rounded-t bg-brand-600"
                 style={{ height: `${Math.round((d.count / maxDay) * 100)}%`, minHeight: d.count > 0 ? 4 : 2, opacity: d.count > 0 ? 1 : 0.15 }}
               />
-              <span className="text-[10px] text-[var(--surface-muted)]">
+              <span className="text-2xs text-[var(--surface-muted)]">
                 {new Date(d._id + "T00:00:00").toLocaleDateString("en", { weekday: "short" })}
               </span>
             </div>

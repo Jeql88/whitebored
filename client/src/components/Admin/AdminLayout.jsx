@@ -3,6 +3,9 @@ import { NavLink, Outlet, Navigate, useNavigate } from "react-router-dom";
 import { BarChart2, Users, Layout, Radio, ArrowLeft, ShieldCheck, Menu, X } from "lucide-react";
 import { useIsAdmin } from "../../hooks/useIsAdmin";
 import ThemeToggle from "../ThemeToggle";
+import Button from "../ui/Button";
+import IconButton from "../ui/IconButton";
+import { ACTIVE, cx } from "../ui/styles";
 
 const navItems = [
   { to: "/admin/stats", label: "Analytics", icon: BarChart2 },
@@ -45,12 +48,14 @@ export default function AdminLayout() {
         <div className="flex items-center gap-2 border-b border-[var(--surface-border)] px-4 py-4">
           <ShieldCheck size={20} className="text-brand-600" />
           <span className="font-bold text-[var(--surface-text)]">Admin</span>
-          <button
-            className="ml-auto rounded-md p-1 text-[var(--surface-muted)] hover:bg-[var(--surface-border)] md:hidden"
+          <IconButton
+            label="Close admin menu"
+            size="sm"
+            className="ml-auto md:hidden"
             onClick={() => setSidebarOpen(false)}
           >
-            <X size={18} />
-          </button>
+            <X size={16} />
+          </IconButton>
         </div>
         <nav className="flex-1 space-y-1 p-3">
           {navItems.map((item) => {
@@ -62,11 +67,13 @@ export default function AdminLayout() {
               to={to}
               onClick={() => setSidebarOpen(false)}
               className={({ isActive }) =>
-                `flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-medium transition-colors ${
+                cx(
+                  "flex h-control items-center gap-2.5 rounded-control px-3 text-sm font-medium outline-none",
+                  "transition-colors duration-(--motion-base) focus-visible:ring-2 focus-visible:ring-(--focus-ring)",
                   isActive
-                    ? "bg-brand-600 text-white"
-                    : "text-[var(--surface-muted)] hover:bg-[var(--surface-border)] hover:text-[var(--surface-text)]"
-                }`
+                    ? ACTIVE
+                    : "text-[var(--surface-muted)] hover:bg-[var(--surface-hover)] hover:text-[var(--surface-text)]"
+                )
               }
             >
               <NavIcon size={16} />
@@ -76,12 +83,9 @@ export default function AdminLayout() {
           })}
         </nav>
         <div className="border-t border-[var(--surface-border)] p-3">
-          <button
-            onClick={() => navigate("/whiteboards")}
-            className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-sm text-[var(--surface-muted)] hover:bg-[var(--surface-border)] hover:text-[var(--surface-text)]"
-          >
-            <ArrowLeft size={16} /> Back to app
-          </button>
+          <Button variant="ghost" className="w-full justify-start" onClick={() => navigate("/whiteboards")}>
+            <ArrowLeft size={16} aria-hidden="true" /> Back to app
+          </Button>
         </div>
       </aside>
 
@@ -89,12 +93,9 @@ export default function AdminLayout() {
       <div className="flex flex-1 flex-col overflow-hidden">
         <header className="flex items-center justify-between border-b border-[var(--surface-border)] bg-[var(--surface-card)] px-4 py-3">
           <div className="flex items-center gap-3">
-            <button
-              className="rounded-md p-1.5 text-[var(--surface-muted)] hover:bg-[var(--surface-border)] md:hidden"
-              onClick={() => setSidebarOpen(true)}
-            >
-              <Menu size={20} />
-            </button>
+            <IconButton label="Open admin menu" className="md:hidden" onClick={() => setSidebarOpen(true)}>
+              <Menu size={18} />
+            </IconButton>
             <h1 className="text-base font-semibold text-[var(--surface-text)]">Admin Dashboard</h1>
           </div>
           <ThemeToggle />

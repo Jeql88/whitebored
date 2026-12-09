@@ -8,6 +8,7 @@ import NotesDocument from "./NotesDocument";
 import ScopeSelector from "./ScopeSelector";
 import IconButton from "../ui/IconButton";
 import Skeleton from "../ui/Skeleton";
+import Tab from "../ui/Tab";
 
 // What a tab shows while its data is still on the way (slice 41): the shape of the
 // content to come, so nothing jumps when it lands.
@@ -111,18 +112,6 @@ export default function StudioSidebar({
     return () => window.removeEventListener("keydown", onKey);
   }, [onClose]);
 
-  // Tabs share the controls' feel: hover tint, the focus ring on keyboard focus
-  // only, and the token transition.
-  const tabClass = (selected) =>
-    [
-      "flex flex-1 flex-col items-center gap-0.5 border-b-2 px-1 py-2 text-2xs font-medium outline-none",
-      "transition-colors duration-(--motion-base) ease-(--ease-control)",
-      "focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-(--focus-ring)",
-      selected
-        ? "border-brand-600 text-brand-600 dark:border-brand-400 dark:text-brand-300"
-        : "border-transparent text-[var(--surface-muted)] hover:bg-[var(--surface-hover)] hover:text-[var(--surface-text)]",
-    ].join(" ");
-
   return (
     <aside
       aria-label="Study tools"
@@ -154,19 +143,17 @@ export default function StudioSidebar({
           const TabIcon = tab.Icon;
           const selected = activeTab === id;
           return (
-            <button
+            <Tab
               key={id}
-              role="tab"
+              selected={selected}
               id={"studio-tab-" + id}
-              aria-selected={selected}
               aria-controls={"studio-panel-" + id}
               tabIndex={selected ? 0 : -1}
               onClick={() => onTabChange?.(id)}
-              className={tabClass(selected)}
             >
               <TabIcon size={16} />
               <span>{label}</span>
-            </button>
+            </Tab>
           );
         })}
       </div>

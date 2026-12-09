@@ -3,6 +3,7 @@ import PropTypes from "prop-types";
 import { DOC_KINDS, pageCount, clampPage, pageAt } from "../../utils/documentsModel";
 import { X, ChevronLeft, ChevronRight } from "lucide-react";
 import IconButton from "../ui/IconButton";
+import ListButton from "../ui/ListButton";
 
 // The Documents tab beside the canvas (slice #11, D13). Third tab of the AI panel
 // (Notes / Chat / Documents). A thin, prop-driven shell (same seam as
@@ -132,22 +133,16 @@ export default function DocumentsPanel({
             const open = activeDoc && activeDoc.docId === d.docId;
             return (
               <li key={d.docId} className="flex items-center gap-1">
-                <button
-                  type="button"
+                <ListButton
+                  current={Boolean(open)}
+                  className="flex-1"
                   onClick={() => onSelectDocument?.(d.docId)}
-                  aria-current={open ? "true" : undefined}
-                  className={
-                    "flex-1 rounded-control border px-3 py-2 text-left text-sm outline-none transition-colors duration-(--motion-base) focus-visible:ring-2 focus-visible:ring-(--focus-ring) " +
-                    (open
-                      ? "border-brand-500 bg-brand-50/40 text-[var(--surface-text)]"
-                      : "border-[var(--surface-border)] bg-[var(--surface-bg)] text-[var(--surface-text)] hover:border-brand-500 hover:bg-[var(--surface-hover)]")
-                  }
                 >
                   <span className="mr-2 text-2xs font-medium uppercase tracking-wide text-[var(--surface-muted)]">
                     {KIND_LABEL[d.kind] || "Doc"}
                   </span>
                   {d.filename}
-                </button>
+                </ListButton>
                 {onDelete && (
                   <IconButton label={`Remove ${d.filename}`} size="sm" onClick={() => onDelete(d.docId)}>
                     <X size={14} />

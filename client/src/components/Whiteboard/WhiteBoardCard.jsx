@@ -6,7 +6,7 @@ import { formatDistanceToNow } from "date-fns";
 import { useSession } from "../../lib/auth-client";
 import { deleteWhiteboard, updateWhiteboard, duplicateWhiteboard } from "../../api/whiteboard";
 import { getColorForName, getInitials } from "../../utils/userColor";
-import Button from "../ui/Button";
+import Modal, { ModalButtons } from "../ui/Modal";
 import IconButton from "../ui/IconButton";
 import { FIELD } from "../ui/styles";
 
@@ -224,40 +224,5 @@ export default function WhiteboardCard({ whiteboard, onDelete, onRename, onDupli
         </Modal>
       )}
     </>
-  );
-}
-
-// A centred dialog over a dimmed page; a click on the backdrop closes it. Shared
-// with the dashboard's create dialog.
-export function Modal({ title, children, onClose }) {
-  return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 px-4"
-      onClick={onClose}
-    >
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-label={title}
-        className="animate-fade-in w-full max-w-sm rounded-card border border-[var(--surface-border)] bg-[var(--surface-card)] p-6 shadow-popover"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <h3 className="mb-3 text-lg font-semibold text-[var(--surface-text)]">{title}</h3>
-        {children}
-      </div>
-    </div>
-  );
-}
-
-export function ModalButtons({ onCancel, onConfirm, confirmLabel, danger }) {
-  return (
-    <div className="flex justify-end gap-2">
-      <Button variant="ghost" onClick={onCancel}>
-        Cancel
-      </Button>
-      <Button variant={danger ? "danger" : "primary"} onClick={onConfirm}>
-        {confirmLabel}
-      </Button>
-    </div>
   );
 }

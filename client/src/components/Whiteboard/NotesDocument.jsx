@@ -2,6 +2,8 @@ import React from "react";
 import PropTypes from "prop-types";
 import { AlertTriangle, Check, X, ArrowUpRight } from "lucide-react";
 import Button from "../ui/Button";
+import ListButton from "../ui/ListButton";
+import TextButton from "../ui/TextButton";
 
 // The notes artifact rendered as a DOCUMENT rather than a list of tagged chips.
 //
@@ -82,11 +84,6 @@ function NoteLine({ line, stepNumber, flags, docName, onHighlight, onCitationCli
     text
   );
 
-  const shared =
-    "group relative w-full rounded-md text-left outline-none transition-colors duration-(--motion-base) " +
-    (clickable
-      ? "cursor-pointer hover:bg-[var(--surface-hover)] active:bg-[var(--surface-active)] focus-visible:ring-2 focus-visible:ring-(--focus-ring)"
-      : "cursor-default");
 
   const inner = (() => {
     switch (line.kind) {
@@ -124,9 +121,9 @@ function NoteLine({ line, stepNumber, flags, docName, onHighlight, onCitationCli
   return (
     <li>
       {clickable ? (
-        <button
-          type="button"
-          className={shared}
+        <ListButton
+          variant="plain"
+          className="group relative"
           onClick={() =>
             citation ? onCitationClick?.(citation) : onHighlight?.(line.sourceElementIds, line)
           }
@@ -139,9 +136,9 @@ function NoteLine({ line, stepNumber, flags, docName, onHighlight, onCitationCli
             aria-hidden="true"
             className="absolute right-1 top-1.5 text-[var(--surface-muted)] opacity-0 transition-opacity duration-(--motion-base) group-hover:opacity-100 group-focus-visible:opacity-100"
           />
-        </button>
+        </ListButton>
       ) : (
-        <div className={shared}>{inner}</div>
+        <div className="rounded-md">{inner}</div>
       )}
 
       {/* A contradiction belongs beside the claim it contradicts. */}
@@ -254,16 +251,16 @@ export default function NotesDocument({
           <ul className="flex flex-col gap-1">
             {gaps.map((topic) => (
               <li key={topic.id}>
-                <button
-                  type="button"
+                <TextButton
+                  tone="muted"
+                  className="text-caption"
                   onClick={() => onCitationClick?.({ docId: topic.docId, page: topic.pageStart })}
-                  className="rounded-sm text-left text-caption text-[var(--surface-muted)] underline-offset-2 outline-none transition-colors duration-(--motion-fast) hover:text-[var(--surface-text)] hover:underline focus-visible:ring-2 focus-visible:ring-(--focus-ring)"
                 >
                   {topic.label}
                   {topic.pageStart != null && (
                     <span className="ml-1 opacity-70">p.{topic.pageStart}</span>
                   )}
-                </button>
+                </TextButton>
               </li>
             ))}
           </ul>

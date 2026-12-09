@@ -3,6 +3,8 @@ import { useNavigate } from "react-router-dom";
 import { Radio, ExternalLink, User } from "lucide-react";
 import { getAdminLive } from "../../api/admin";
 import { getColorForName, getInitials } from "../../utils/userColor";
+import IconButton from "../ui/IconButton";
+import Skeleton from "../ui/Skeleton";
 
 export default function AdminLive() {
   const navigate = useNavigate();
@@ -42,7 +44,18 @@ export default function AdminLive() {
       </div>
 
       {!data ? (
-        <div className="text-sm text-[var(--surface-muted)]">Loading…</div>
+        <div role="status" aria-label="Loading live activity" className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          {Array.from({ length: 3 }, (_, i) => (
+            <div key={i} className="rounded-card border border-[var(--surface-border)] bg-[var(--surface-card)] p-4">
+              <Skeleton className="h-4 w-2/3" />
+              <Skeleton className="mt-1.5 h-3 w-1/4" />
+              <div className="mt-3 flex gap-2">
+                <Skeleton className="h-7 w-7 rounded-full" />
+                <Skeleton className="h-7 w-7 rounded-full" />
+              </div>
+            </div>
+          ))}
+        </div>
       ) : !data.boards?.length ? (
         <div className="flex flex-col items-center justify-center rounded-card border border-[var(--surface-border)] bg-[var(--surface-card)] py-16 text-[var(--surface-muted)]">
           <Radio size={32} className="mb-3 opacity-30" />
@@ -53,23 +66,20 @@ export default function AdminLive() {
           {data.boards.map((b) => (
             <div key={b.id} className="rounded-card border border-[var(--surface-border)] bg-[var(--surface-card)] p-4">
               <div className="mb-3 flex items-start justify-between gap-2">
-                <div>
+                <div className="min-w-0">
                   <p className="font-semibold text-[var(--surface-text)] truncate">{b.name}</p>
                   <p className="text-xs text-[var(--surface-muted)]">{b.users.length} {b.users.length === 1 ? "person" : "people"}</p>
                 </div>
-                <button
-                  onClick={() => navigate(`/whiteboard/${b.id}`)}
-                  className="shrink-0 rounded-lg p-1.5 text-[var(--surface-muted)] hover:bg-[var(--surface-border)] hover:text-brand-600"
-                  title="Open board"
-                >
+                <IconButton label={`Open ${b.name}`} size="sm" onClick={() => navigate(`/whiteboard/${b.id}`)}>
                   <ExternalLink size={15} />
-                </button>
+                </IconButton>
               </div>
               <div className="flex flex-wrap gap-2">
                 {b.users.map((u) => (
-                  <div key={u.userId} className="flex items-center gap-1.5" title={u.username}>
+                  <div key={u.userId} className="flex items-center gap-1.5">
                     <div
-                      className="flex h-7 w-7 items-center justify-center rounded-full text-[11px] font-semibold text-white"
+                      aria-hidden="true"
+                      className="flex h-7 w-7 items-center justify-center rounded-full text-caption font-semibold text-white"
                       style={{ background: getColorForName(u.username) }}
                     >
                       {u.isGuest ? <User size={12} /> : getInitials(u.username)}

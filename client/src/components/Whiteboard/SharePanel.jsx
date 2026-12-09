@@ -1,7 +1,10 @@
 import { useState } from "react";
 import { Link2, Check, X, UserPlus } from "lucide-react";
 import { addCollaborator, removeCollaborator, updateCollaboratorRole } from "../../api/whiteboard";
+import Button from "../ui/Button";
 import IconButton from "../ui/IconButton";
+import SegmentedControl from "../ui/SegmentedControl";
+import { FIELD, cx } from "../ui/styles";
 
 const ROLES = ["editor", "viewer"];
 const ROLE_LABEL = { editor: "Editor", viewer: "Viewer" };
@@ -13,7 +16,7 @@ function Avatar({ name }) {
   const hue = [...(name || "")].reduce((acc, c) => acc + c.charCodeAt(0), 0) % 360;
   return (
     <div
-      className="flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-full text-[10px] font-semibold text-white"
+      className="flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-full text-2xs font-semibold text-white"
       style={{ background: `hsl(${hue},55%,48%)` }}
     >
       {initials}
@@ -85,16 +88,6 @@ export default function SharePanel({
   );
 
   const sectionLabel = "mb-1.5 text-xs font-medium text-[var(--surface-muted)]";
-  const segBtn = (active, disabled) =>
-    `flex-1 py-2 text-xs font-medium transition-colors ${
-      disabled
-        ? active
-          ? "bg-brand-600/40 text-white/60 cursor-not-allowed"
-          : "text-[var(--surface-muted)]/50 cursor-not-allowed"
-        : active
-        ? "bg-brand-600 text-white"
-        : "text-[var(--surface-muted)] hover:bg-[var(--surface-border)]"
-    }`;
 
   return (
     <div>
@@ -115,24 +108,28 @@ export default function SharePanel({
               type="email"
               value={addEmail}
               onChange={(e) => { setAddEmail(e.target.value); setAddError(""); }}
+              aria-label="Email address to invite"
               placeholder="Email address"
-              className="min-w-0 flex-1 rounded-lg border border-[var(--surface-border)] bg-transparent px-2.5 py-1.5 text-xs text-[var(--surface-text)] outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-500/30"
+              className={cx(FIELD, "h-control-sm min-w-0 flex-1 bg-transparent px-2.5 text-xs")}
             />
             <select
+              aria-label="Role for the person you invite"
               value={addRole}
               onChange={(e) => setAddRole(e.target.value)}
-              className="rounded-lg border border-[var(--surface-border)] bg-[var(--surface-card)] px-1.5 py-1.5 text-xs text-[var(--surface-text)] outline-none"
+              className={cx(FIELD, "h-control-sm w-auto cursor-pointer px-1.5 text-xs")}
             >
               {ROLES.map((r) => <option key={r} value={r}>{ROLE_LABEL[r]}</option>)}
             </select>
-            <button
+            <Button
               type="submit"
-              disabled={addLoading || !addEmail.trim()}
-              className="flex items-center gap-1 rounded-lg bg-brand-600 px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-brand-700 disabled:opacity-50"
+              variant="primary"
+              size="sm"
+              loading={addLoading}
+              disabled={!addEmail.trim()}
             >
-              <UserPlus size={12} />
-              {addLoading ? "…" : "Invite"}
-            </button>
+              <UserPlus size={12} aria-hidden="true" />
+              Invite
+            </Button>
           </div>
           {addError && (
             <p className="mt-1 text-xs text-red-500">{addError}</p>
@@ -160,15 +157,16 @@ export default function SharePanel({
               <div className="min-w-0 flex-1">
                 <p className="truncate text-xs font-medium text-[var(--surface-text)]">{c.name || c.email}</p>
                 {c.name && c.email && (
-                  <p className="truncate text-[10px] text-[var(--surface-muted)]">{c.email}</p>
+                  <p className="truncate text-2xs text-[var(--surface-muted)]">{c.email}</p>
                 )}
               </div>
               {isOwner ? (
                 <>
                   <select
+                    aria-label={`Role for ${c.name || c.email}`}
                     value={c.role}
                     onChange={(e) => handleRoleChange(c.userId, e.target.value)}
-                    className="rounded border border-[var(--surface-border)] bg-[var(--surface-card)] px-1 py-0.5 text-xs text-[var(--surface-text)] outline-none"
+                    className={cx(FIELD, "h-6 w-auto cursor-pointer px-1 text-xs")}
                   >
                     {ROLES.map((r) => <option key={r} value={r}>{ROLE_LABEL[r]}</option>)}
                   </select>
@@ -207,14 +205,13 @@ export default function SharePanel({
           <p className={sectionLabel}>Visited via link</p>
           <ul className="space-y-1.5">
             {visitors.map((v) => {
-              const display = v.email || v.name || v.userId;
               const sub = v.email && v.name && v.name !== v.email ? v.email : null;
               return (
                 <li key={v.userId} className="flex items-center gap-2">
                   <Avatar name={v.name || v.email} />
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-xs font-medium text-[var(--surface-text)]">{v.name || v.email || "Unknown"}</p>
-                    {sub && <p className="truncate text-[10px] text-[var(--surface-muted)]">{sub}</p>}
+                    {sub && <p className="truncate text-2xs text-[var(--surface-muted)]">{sub}</p>}
                   </div>
                   <span className="flex-shrink-0 text-xs text-[var(--surface-muted)]">Visitor</span>
                 </li>
@@ -228,50 +225,40 @@ export default function SharePanel({
       <div className="mb-4">
         <p className={sectionLabel}>General access</p>
         <div className="flex flex-col gap-2">
-          {/* shareAccess toggle */}
-          <div className="flex overflow-hidden rounded-lg border border-[var(--surface-border)]">
-            <button
-              onClick={() => isOwner && onShareAccessChange("anyone")}
-              className={segBtn(!restricted, !isOwner)}
-              disabled={!isOwner}
-            >
-              Anyone with link
-            </button>
-            <button
-              onClick={() => isOwner && onShareAccessChange("auth")}
-              className={segBtn(restricted, !isOwner)}
-              disabled={!isOwner}
-            >
-              Restricted
-            </button>
-          </div>
-          {/* shareMode toggle — greyed when restricted */}
-          <div className={`flex overflow-hidden rounded-lg border border-[var(--surface-border)] ${restricted ? "opacity-40 pointer-events-none" : ""}`}>
-            {[["edit", "Editor"], ["view", "Viewer"]].map(([m, label]) => (
-              <button
-                key={m}
-                onClick={() => isOwner && onShareModeChange(m)}
-                className={segBtn(shareMode === m, !isOwner)}
-                disabled={!isOwner}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
+          <SegmentedControl
+            label="Who can open the board"
+            options={[
+              { value: "anyone", label: "Anyone with link" },
+              { value: "auth", label: "Restricted" },
+            ]}
+            value={restricted ? "auth" : "anyone"}
+            onChange={onShareAccessChange}
+            disabled={!isOwner}
+            className="w-full"
+          />
+          {/* What guests can do — locked while access is restricted */}
+          <SegmentedControl
+            label="What people with the link can do"
+            options={[
+              { value: "edit", label: "Editor" },
+              { value: "view", label: "Viewer" },
+            ]}
+            value={shareMode}
+            onChange={onShareModeChange}
+            disabled={!isOwner || restricted}
+            className="w-full"
+          />
           {!isOwner && (
-            <p className="text-[10px] text-[var(--surface-muted)]">Only the board owner can change these settings.</p>
+            <p className="text-2xs text-[var(--surface-muted)]">Only the board owner can change these settings.</p>
           )}
         </div>
       </div>
 
       {/* Copy link */}
-      <button
-        onClick={onCopyLink}
-        className="flex w-full items-center justify-center gap-1.5 rounded-lg bg-brand-600 py-2.5 text-sm font-semibold text-white hover:bg-brand-700 transition-colors"
-      >
-        {copied ? <Check size={14} className="text-green-300" /> : <Link2 size={14} />}
+      <Button variant="primary" onClick={onCopyLink} className="w-full">
+        {copied ? <Check size={14} className="text-green-300" aria-hidden="true" /> : <Link2 size={14} aria-hidden="true" />}
         {copied ? "Link copied!" : "Copy share link"}
-      </button>
+      </Button>
     </div>
   );
 }

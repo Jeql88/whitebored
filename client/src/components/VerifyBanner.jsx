@@ -1,6 +1,8 @@
 import { useSession, authClient } from "../lib/auth-client";
 import { MailWarning, X } from "lucide-react";
 import { useState } from "react";
+import IconButton from "./ui/IconButton";
+import TextButton from "./ui/TextButton";
 
 export default function VerifyBanner() {
   const { data: session } = useSession();
@@ -36,16 +38,18 @@ export default function VerifyBanner() {
         )}
       </span>
       {!resent && (
-        <button
-          onClick={resend}
-          className="rounded-md px-2 py-1 font-semibold underline-offset-2 hover:underline"
-        >
+        <TextButton tone="inherit" onClick={resend}>
           Resend email
-        </button>
+        </TextButton>
       )}
-      <button onClick={dismiss} title="Dismiss" className="rounded-md p-1 hover:bg-amber-100 dark:hover:bg-amber-500/20">
+      <IconButton
+        label="Dismiss"
+        size="sm"
+        onClick={dismiss}
+        className="text-amber-900! hover:bg-amber-100! dark:text-amber-200! dark:hover:bg-amber-500/20!"
+      >
         <X size={15} />
-      </button>
+      </IconButton>
     </div>
   );
 }

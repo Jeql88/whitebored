@@ -265,12 +265,14 @@ export default function ChatPanel({
           directly above them. */}
       <div className="border-t border-[var(--surface-border)]">{scopeControl}</div>
       <div className="flex gap-1.5 px-gutter pt-2">
-        {CHIPS.map(({ id, label, working, Icon, prop }) => {
+        {CHIPS.map((chip) => {
+          const { id, label, working, prop } = chip;
+          const ChipIcon = chip.Icon;
           const running = job === id;
           return (
             <Chip
               key={id}
-              icon={<Icon size={12} />}
+              icon={<ChipIcon size={12} />}
               running={running}
               disabled={busy}
               onClick={() => chipHandlers[prop]?.()}

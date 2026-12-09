@@ -4,6 +4,7 @@ import Flashcards from "./Flashcards";
 import MockExam from "./MockExam";
 import { ArrowLeft, ChevronLeft, ChevronRight } from "lucide-react";
 import Button from "../ui/Button";
+import Tab from "../ui/Tab";
 
 // StudyView — the full-screen study surface (slice #9, D22/story 41). Studying is NOT
 // cramped into a side tab: flashcards and the mock exam open in their own full view.
@@ -162,21 +163,9 @@ export default function StudyView({
 
 function ViewTab({ id, label, active, onSelect }) {
   return (
-    <button
-      type="button"
-      role="tab"
-      aria-selected={active}
-      onClick={() => onSelect(id)}
-      className={
-        "rounded-md px-3 py-1.5 text-sm font-medium outline-none transition-colors duration-(--motion-base) ease-(--ease-control) " +
-        "focus-visible:ring-2 focus-visible:ring-(--focus-ring) " +
-        (active
-          ? "bg-[var(--surface-card)] text-[var(--surface-text)] shadow-card"
-          : "text-[var(--surface-muted)] hover:bg-[var(--surface-hover)] hover:text-[var(--surface-text)]")
-      }
-    >
+    <Tab variant="segmented" selected={active} onClick={() => onSelect(id)}>
       {label}
-    </button>
+    </Tab>
   );
 }
 

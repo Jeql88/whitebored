@@ -8,7 +8,9 @@ import {
   getActiveBoards,
   searchBoards,
 } from "../../api/whiteboard";
-import WhiteboardCard, { Modal, ModalButtons } from "./WhiteBoardCard.jsx";
+import WhiteboardCard from "./WhiteBoardCard.jsx";
+import Modal, { ModalButtons } from "../ui/Modal";
+import SegmentedControl from "../ui/SegmentedControl";
 import Button from "../ui/Button";
 import Spinner from "../ui/Spinner";
 import Skeleton from "../ui/Skeleton";
@@ -253,24 +255,12 @@ export default function WhiteboardHome() {
                 <option key={o.value} value={o.value}>{o.label}</option>
               ))}
             </select>
-            {/* Filter — a segmented control; the chosen one is pressed */}
-            <div
-              role="group"
-              aria-label="Show boards"
-              className="flex h-control items-center gap-0.5 rounded-control border border-[var(--surface-border)] bg-[var(--surface-card)] p-0.5"
-            >
-              {FILTER_OPTIONS.map((o) => (
-                <Button
-                  key={o.value}
-                  size="sm"
-                  variant={filterBy === o.value ? "primary" : "ghost"}
-                  aria-pressed={filterBy === o.value}
-                  onClick={() => setFilterBy(o.value)}
-                >
-                  {o.label}
-                </Button>
-              ))}
-            </div>
+            <SegmentedControl
+              label="Show boards"
+              options={FILTER_OPTIONS}
+              value={filterBy}
+              onChange={setFilterBy}
+            />
           </div>
         </div>
 

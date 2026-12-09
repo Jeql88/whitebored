@@ -1,6 +1,8 @@
 import React, { useEffect, useState } from "react";
 import { X, Trash2, Send } from "lucide-react";
 import { getComments, addComment, deleteComment } from "../../api/whiteboard";
+import IconButton from "../ui/IconButton";
+import { FIELD, cx } from "../ui/styles";
 
 export default function CommentsSidebar({
   whiteboardId,
@@ -49,15 +51,12 @@ export default function CommentsSidebar({
   };
 
   return (
-    <div className="absolute right-0 top-0 z-30 flex h-full w-80 flex-col border-l border-[var(--surface-border)] bg-[var(--surface-card)] shadow-xl">
+    <div className="absolute right-0 top-0 z-30 flex h-full w-80 flex-col border-l border-[var(--surface-border)] bg-[var(--surface-card)] shadow-popover">
       <div className="flex items-center justify-between border-b border-[var(--surface-border)] px-4 py-3">
         <span className="font-semibold text-[var(--surface-text)]">Comments</span>
-        <button
-          onClick={onClose}
-          className="rounded-md p-1 text-[var(--surface-muted)] hover:bg-[var(--surface-bg)]"
-        >
-          <X size={18} />
-        </button>
+        <IconButton label="Close comments" size="sm" onClick={onClose}>
+          <X size={16} />
+        </IconButton>
       </div>
 
       <div className="flex-1 space-y-3 overflow-y-auto p-4">
@@ -69,24 +68,25 @@ export default function CommentsSidebar({
         {comments.map((c) => (
           <div
             key={c._id}
-            className="rounded-lg border border-[var(--surface-border)] bg-[var(--surface-bg)] p-3"
+            className="rounded-control border border-[var(--surface-border)] bg-[var(--surface-bg)] p-3"
           >
             <div className="flex items-center justify-between">
               <span className="text-sm font-semibold text-[var(--surface-text)]">
                 {c.userName || "Anonymous"}
               </span>
               {c.userId === currentUserId && (
-                <button
+                <IconButton
+                  label="Delete comment"
+                  size="sm"
                   onClick={() => handleDelete(c._id)}
-                  title="Delete"
-                  className="text-[var(--surface-muted)] hover:text-red-600"
+                  className="hover:text-red-600!"
                 >
                   <Trash2 size={14} />
-                </button>
+                </IconButton>
               )}
             </div>
             <p className="mt-1 text-sm text-[var(--surface-text)]">{c.text}</p>
-            <p className="mt-1 text-[11px] text-[var(--surface-muted)]">
+            <p className="mt-1 text-caption text-[var(--surface-muted)]">
               {new Date(c.createdAt).toLocaleString()}
             </p>
           </div>
@@ -100,16 +100,13 @@ export default function CommentsSidebar({
         <input
           value={input}
           onChange={(e) => setInput(e.target.value)}
+          aria-label="Add a comment"
           placeholder="Add a comment…"
-          className="flex-1 rounded-lg border border-[var(--surface-border)] bg-transparent px-3 py-2 text-sm text-[var(--surface-text)] outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-500/30"
+          className={cx(FIELD, "min-w-0 flex-1 bg-transparent")}
         />
-        <button
-          type="submit"
-          disabled={adding}
-          className="inline-flex items-center justify-center rounded-lg bg-brand-600 px-3 text-white hover:bg-brand-700 disabled:opacity-60"
-        >
+        <IconButton label="Send comment" type="submit" variant="primary" loading={adding} side="top">
           <Send size={16} />
-        </button>
+        </IconButton>
       </form>
     </div>
   );

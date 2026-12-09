@@ -53,7 +53,7 @@ export default function TranscriptionReview({ entries = [], onConfirm, onCancel,
                   value={typed[key] || ""}
                   disabled={answered}
                   onChange={(e) => setTyped((t) => ({ ...t, [key]: e.target.value }))}
-                  className="w-28 rounded border border-dashed border-amber-500 bg-[var(--surface-card)] px-1.5 py-0.5 text-sm outline-none placeholder:italic placeholder:text-amber-600/70 focus:border-brand-500 focus:ring-2 focus:ring-brand-500/30 disabled:opacity-60"
+                  className="w-28 rounded border border-dashed border-amber-500 bg-[var(--surface-card)] px-1.5 py-0.5 text-sm outline-none placeholder:italic placeholder:text-amber-600/70 focus-visible:border-brand-500 focus-visible:ring-2 focus-visible:ring-(--focus-ring)/40 disabled:opacity-60"
                 />
               );
             })}

@@ -1,8 +1,11 @@
 import React, { useEffect, useState, useCallback } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
-import { Search, Trash2, ExternalLink, ChevronLeft, ChevronRight } from "lucide-react";
+import { Search, Trash2, ExternalLink, ChevronLeft, ChevronRight, X } from "lucide-react";
 import { getAdminBoards, deleteAdminBoard } from "../../api/admin";
-import { formatDistanceToNow } from "date-fns";
+import IconButton from "../ui/IconButton";
+import Modal, { ModalButtons } from "../ui/Modal";
+import Skeleton from "../ui/Skeleton";
+import { FIELD, cx } from "../ui/styles";
 
 export default function AdminBoards() {
   const navigate = useNavigate();
@@ -38,25 +41,39 @@ export default function AdminBoards() {
         <div className="flex items-center gap-2">
           <h2 className="text-lg font-semibold text-[var(--surface-text)]">Boards</h2>
           {userFilter && (
-            <span className="rounded-full bg-brand-50 px-2.5 py-0.5 text-xs font-medium text-brand-600 dark:bg-brand-600/15">
+            <span className="inline-flex items-center gap-0.5 rounded-chip bg-brand-50 py-0.5 pl-2.5 pr-0.5 text-xs font-medium text-brand-600 dark:bg-brand-600/15 dark:text-brand-300">
               Filtered by user
-              <button onClick={() => setParams({})} className="ml-1.5 hover:text-brand-800">✕</button>
+              <IconButton label="Clear user filter" size="sm" className="h-5! w-5! rounded-chip!" onClick={() => setParams({})}>
+                <X size={12} />
+              </IconButton>
             </span>
           )}
         </div>
         <div className="relative w-full max-w-xs">
-          <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-[var(--surface-muted)]" />
+          <Search size={14} aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[var(--surface-muted)]" />
           <input
+            type="search"
+            aria-label="Search boards"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Search by name…"
-            className="w-full rounded-lg border border-[var(--surface-border)] bg-[var(--surface-card)] py-2 pl-8 pr-3 text-sm text-[var(--surface-text)] outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-500/30"
+            className={cx(FIELD, "pl-8")}
           />
         </div>
       </div>
 
       {loading ? (
-        <div className="text-sm text-[var(--surface-muted)]">Loading…</div>
+        <div role="status" aria-label="Loading boards" className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">
+          {Array.from({ length: 8 }, (_, i) => (
+            <div key={i} className="flex h-48 flex-col overflow-hidden rounded-card border border-[var(--surface-border)] bg-[var(--surface-card)]">
+              <Skeleton className="flex-[3] rounded-none!" />
+              <div className="flex flex-1 flex-col justify-center gap-1.5 border-t border-[var(--surface-border)] px-3">
+                <Skeleton className="h-3.5 w-2/3" />
+                <Skeleton className="h-3 w-1/3" />
+              </div>
+            </div>
+          ))}
+        </div>
       ) : !data?.boards?.length ? (
         <div className="text-sm text-[var(--surface-muted)]">No boards found.</div>
       ) : (
@@ -79,21 +96,25 @@ export default function AdminBoards() {
                 <p className="text-xs text-[var(--surface-muted)] truncate">{b.ownerName}</p>
               </div>
               {/* Actions — always visible on mobile, hover-reveal on desktop */}
-              <div className="absolute right-2 top-2 flex gap-1 opacity-100 sm:opacity-0 sm:transition-opacity sm:group-hover:opacity-100">
-                <button
+              <div className="absolute right-2 top-2 flex gap-1 opacity-100 sm:opacity-0 sm:transition-opacity sm:group-hover:opacity-100 sm:focus-within:opacity-100">
+                <IconButton
+                  label={`Open ${b.name}`}
+                  variant="secondary"
+                  size="sm"
+                  className="bg-[var(--surface-card)]/90 shadow-card hover:text-brand-600!"
                   onClick={() => navigate(`/whiteboard/${b.id}`)}
-                  className="rounded-md bg-[var(--surface-card)]/90 p-1.5 text-[var(--surface-muted)] shadow hover:text-brand-600"
-                  title="Open board"
                 >
                   <ExternalLink size={14} />
-                </button>
-                <button
+                </IconButton>
+                <IconButton
+                  label={`Delete ${b.name}`}
+                  variant="secondary"
+                  size="sm"
+                  className="bg-[var(--surface-card)]/90 shadow-card hover:text-red-600!"
                   onClick={() => setConfirmDelete(b)}
-                  className="rounded-md bg-[var(--surface-card)]/90 p-1.5 text-[var(--surface-muted)] shadow hover:text-red-600"
-                  title="Delete board"
                 >
                   <Trash2 size={14} />
-                </button>
+                </IconButton>
               </div>
             </div>
           ))}
@@ -104,25 +125,23 @@ export default function AdminBoards() {
         <div className="flex items-center justify-between text-sm text-[var(--surface-muted)]">
           <span>{data.total} boards · page {data.page} of {data.pages}</span>
           <div className="flex gap-1">
-            <button disabled={page <= 1} onClick={() => setPage((p) => p - 1)} className="rounded-lg border border-[var(--surface-border)] p-1.5 disabled:opacity-40 hover:bg-[var(--surface-border)]"><ChevronLeft size={16} /></button>
-            <button disabled={page >= data.pages} onClick={() => setPage((p) => p + 1)} className="rounded-lg border border-[var(--surface-border)] p-1.5 disabled:opacity-40 hover:bg-[var(--surface-border)]"><ChevronRight size={16} /></button>
+            <IconButton label="Previous page" variant="secondary" size="sm" disabled={page <= 1} onClick={() => setPage((p) => p - 1)}>
+              <ChevronLeft size={16} />
+            </IconButton>
+            <IconButton label="Next page" variant="secondary" size="sm" disabled={page >= data.pages} onClick={() => setPage((p) => p + 1)}>
+              <ChevronRight size={16} />
+            </IconButton>
           </div>
         </div>
       )}
 
       {confirmDelete && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 px-4" onClick={() => setConfirmDelete(null)}>
-          <div className="w-full max-w-sm rounded-card border border-[var(--surface-border)] bg-[var(--surface-card)] p-6 shadow-xl" onClick={(e) => e.stopPropagation()}>
-            <h3 className="mb-2 text-lg font-semibold text-[var(--surface-text)]">Delete board?</h3>
-            <p className="mb-4 text-sm text-[var(--surface-muted)]">
-              Delete <strong className="text-[var(--surface-text)]">{confirmDelete.name}</strong>? This cannot be undone.
-            </p>
-            <div className="flex justify-end gap-2">
-              <button onClick={() => setConfirmDelete(null)} className="rounded-lg px-4 py-2 text-sm text-[var(--surface-muted)] hover:bg-[var(--surface-bg)]">Cancel</button>
-              <button onClick={handleDelete} className="rounded-lg bg-red-600 px-4 py-2 text-sm font-semibold text-white hover:bg-red-700">Delete</button>
-            </div>
-          </div>
-        </div>
+        <Modal title="Delete board?" onClose={() => setConfirmDelete(null)}>
+          <p className="mb-4 text-sm text-[var(--surface-muted)]">
+            Delete <strong className="text-[var(--surface-text)]">{confirmDelete.name}</strong>? This cannot be undone.
+          </p>
+          <ModalButtons onCancel={() => setConfirmDelete(null)} onConfirm={handleDelete} confirmLabel="Delete" danger />
+        </Modal>
       )}
     </div>
   );
