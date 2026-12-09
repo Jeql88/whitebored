@@ -112,6 +112,12 @@ app.get("/api/oauth/done", async (req, res) => {
 // over a hundred; 10mb rejected those outright.
 app.use(express.json({ limit: "50mb" }));
 
+// Google Search Console ownership file for this Render URL. It needs to stay so the
+// site stays verified (used to request Safe Browsing reviews). Not a secret.
+app.get("/googlee2ece96ae14794b3.html", (req, res) => {
+  res.type("html").send("google-site-verification: googlee2ece96ae14794b3.html");
+});
+
 // Liveness probe — returns 503 if DB is unreachable.
 app.get("/healthz", async (req, res) => {
   try {
