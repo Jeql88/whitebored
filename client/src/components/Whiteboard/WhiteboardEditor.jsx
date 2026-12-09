@@ -88,6 +88,9 @@ export default function WhiteboardEditor() {
   // fact-check and coverage read them.
   const [notesLines, setNotesLines] = useState([]);
   const [documents, setDocuments] = useState([]);
+  // Whether the sidebar's notes / documents are still on the way (slice 41).
+  const [notesLoading, setNotesLoading] = useState(false);
+  const [documentsLoading, setDocumentsLoading] = useState(false);
   const [activeDoc, setActiveDoc] = useState(null);
   const [activePage, setActivePage] = useState(1);
   const [uploadingDoc, setUploadingDoc] = useState(false);
@@ -1121,16 +1124,21 @@ export default function WhiteboardEditor() {
   // prior results immediately instead of looking empty until a re-run.
   useEffect(() => {
     if (openPanel !== "studio" || isGuest) return;
+    setNotesLoading(true);
     getNotes(whiteboardId)
       .then((r) => setNotesLines(r?.lines || []))
-      .catch(() => {});
+      .catch(() => {})
+      .finally(() => setNotesLoading(false));
+    // The board's documents, which nothing else loads on open.
+    setDocumentsLoading(true);
+    refreshDocuments().finally(() => setDocumentsLoading(false));
     getFactCheck(whiteboardId)
       .then((r) => setFactCheckFlags(r?.flags || []))
       .catch(() => {});
     getCoverage(whiteboardId)
       .then((r) => setCoverageReport(r?.report || null))
       .catch(() => {});
-  }, [openPanel, whiteboardId, isGuest]);
+  }, [openPanel, whiteboardId, isGuest, refreshDocuments]);
 
   // Persist scope whenever it settles, so the bar restores what the user left.
   const updateScope = useCallback(
@@ -1334,6 +1342,8 @@ export default function WhiteboardEditor() {
             onHighlight={highlightSources}
             messages={aiChat}
             chatPending={aiPending}
+            notesLoading={notesLoading}
+            documentsLoading={documentsLoading}
             chatStreaming={aiStreaming}
             chatStatusText={aiStatusText}
             onRetryChat={retryAiChat}

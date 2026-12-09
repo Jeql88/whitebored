@@ -1,5 +1,6 @@
 import React, { useState } from "react";
 import PropTypes from "prop-types";
+import Button from "../ui/Button";
 
 // The review card in chat (sketch-to-notes D3, overhaul slice 27). Before notes
 // are written, the words the reader was unsure of are shown IN THEIR LINE so the
@@ -66,20 +67,12 @@ export default function TranscriptionReview({ entries = [], onConfirm, onCancel,
         </p>
       ) : (
         <div className="flex items-center justify-end gap-2">
-          <button
-            type="button"
-            onClick={() => onCancel?.()}
-            className="rounded-lg px-2.5 py-1 text-xs font-medium text-[var(--surface-muted)] hover:bg-[var(--surface-hover)] hover:text-[var(--surface-text)]"
-          >
+          <Button variant="ghost" size="sm" onClick={() => onCancel?.()}>
             Cancel
-          </button>
-          <button
-            type="button"
-            onClick={() => onConfirm?.(corrections())}
-            className="rounded-lg bg-brand-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-brand-700"
-          >
+          </Button>
+          <Button variant="primary" size="sm" onClick={() => onConfirm?.(corrections())}>
             Confirm &amp; write notes
-          </button>
+          </Button>
         </div>
       )}
     </section>

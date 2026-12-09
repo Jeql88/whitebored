@@ -6,6 +6,23 @@ import ChatPanel from "./ChatPanel";
 import DocumentsPanel from "./DocumentsPanel";
 import NotesDocument from "./NotesDocument";
 import ScopeSelector from "./ScopeSelector";
+import IconButton from "../ui/IconButton";
+import Skeleton from "../ui/Skeleton";
+
+// What a tab shows while its data is still on the way (slice 41): the shape of the
+// content to come, so nothing jumps when it lands.
+function Loading({ what, lines = 4 }) {
+  return (
+    <div className="space-y-4 p-4">
+      <p role="status" className="sr-only">
+        Loading {what}…
+      </p>
+      <Skeleton className="h-4 w-1/2" />
+      <Skeleton lines={lines} />
+      <Skeleton lines={Math.max(2, lines - 1)} />
+    </div>
+  );
+}
 
 // One sidebar for the whole Sketch-to-Notes surface. Before this, each panel was
 // its own floating sheet fighting for the same corner of the screen; a user with
@@ -60,6 +77,8 @@ export default function StudioSidebar({
   onDismissFlag,
   onCitationClick,
   notesLines,
+  notesLoading = false,
+  documentsLoading = false,
   onNotes,
   onFlashcards,
   onPractise,
@@ -72,6 +91,9 @@ export default function StudioSidebar({
 }) {
   const isSheet = variant === "sheet";
   const headingRef = useRef(null);
+  // Documents already on screen stay there through a refresh; only a first load
+  // shows placeholders.
+  const awaitingDocuments = documentsLoading && !(documents?.length > 0);
 
   // Moving focus to the panel heading on open keeps keyboard and screen-reader
   // users with the content instead of stranding focus back on the toolbar.
@@ -89,12 +111,16 @@ export default function StudioSidebar({
     return () => window.removeEventListener("keydown", onKey);
   }, [onClose]);
 
+  // Tabs share the controls' feel: hover tint, the focus ring on keyboard focus
+  // only, and the token transition.
   const tabClass = (selected) =>
     [
-      "flex flex-1 flex-col items-center gap-0.5 border-b-2 px-1 py-2 text-[10px] font-medium transition-colors",
+      "flex flex-1 flex-col items-center gap-0.5 border-b-2 px-1 py-2 text-2xs font-medium outline-none",
+      "transition-colors duration-(--motion-base) ease-(--ease-control)",
+      "focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-(--focus-ring)",
       selected
-        ? "border-brand-600 text-brand-600"
-        : "border-transparent text-[var(--surface-muted)] hover:text-[var(--surface-text)]",
+        ? "border-brand-600 text-brand-600 dark:border-brand-400 dark:text-brand-300"
+        : "border-transparent text-[var(--surface-muted)] hover:bg-[var(--surface-hover)] hover:text-[var(--surface-text)]",
     ].join(" ");
 
   return (
@@ -116,14 +142,9 @@ export default function StudioSidebar({
           Study tools
         </h2>
         {onClose && (
-          <button
-            type="button"
-            aria-label="Close study tools"
-            onClick={onClose}
-            className="rounded p-1 text-[var(--surface-muted)] transition-colors hover:bg-[var(--surface-hover)] hover:text-[var(--surface-text)]"
-          >
+          <IconButton label="Close study tools" size="sm" onClick={onClose}>
             <X size={16} />
-          </button>
+          </IconButton>
         )}
       </header>
 
@@ -141,7 +162,6 @@ export default function StudioSidebar({
               aria-controls={"studio-panel-" + id}
               tabIndex={selected ? 0 : -1}
               onClick={() => onTabChange?.(id)}
-              title={label}
               className={tabClass(selected)}
             >
               <TabIcon size={16} />
@@ -199,12 +219,15 @@ export default function StudioSidebar({
               onDismissFlag={onDismissFlag}
               onCitationClick={onCitationClick}
             />
+          ) : notesLoading ? (
+            <Loading what="notes" />
           ) : (
-            <p className="p-4 text-[13px] text-[var(--surface-muted)]">
+            <p className="p-4 text-sm text-[var(--surface-muted)]">
               No notes yet. Use the Notes chip in Chat to write them from your board.
             </p>
           ))}
-        {activeTab === "documents" && (
+        {activeTab === "documents" && awaitingDocuments && <Loading what="documents" lines={2} />}
+        {activeTab === "documents" && !awaitingDocuments && (
           <DocumentsPanel
             variant="embedded"
             documents={documents}
@@ -232,6 +255,8 @@ StudioSidebar.propTypes = {
   onHighlight: PropTypes.func,
   messages: PropTypes.array,
   chatPending: PropTypes.bool,
+  notesLoading: PropTypes.bool,
+  documentsLoading: PropTypes.bool,
   chatStreaming: PropTypes.string,
   onStopChat: PropTypes.func,
   onConfirmChat: PropTypes.func,

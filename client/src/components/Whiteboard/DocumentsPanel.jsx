@@ -1,6 +1,8 @@
 import React, { useRef } from "react";
 import PropTypes from "prop-types";
 import { DOC_KINDS, pageCount, clampPage, pageAt } from "../../utils/documentsModel";
+import { X, ChevronLeft, ChevronRight } from "lucide-react";
+import IconButton from "../ui/IconButton";
 
 // The Documents tab beside the canvas (slice #11, D13). Third tab of the AI panel
 // (Notes / Chat / Documents). A thin, prop-driven shell (same seam as
@@ -87,14 +89,9 @@ export default function DocumentsPanel({
       <header className="flex items-center justify-between">
         <h2 className="text-sm font-semibold text-[var(--surface-text)]">Documents</h2>
         {isSheet && onClose && (
-          <button
-            type="button"
-            aria-label="Close documents"
-            onClick={onClose}
-            className="rounded p-1 text-[var(--surface-muted)] hover:text-[var(--surface-text)]"
-          >
-            ✕
-          </button>
+          <IconButton label="Close documents" size="sm" onClick={onClose}>
+            <X size={14} />
+          </IconButton>
         )}
       </header>
 
@@ -140,26 +137,21 @@ export default function DocumentsPanel({
                   onClick={() => onSelectDocument?.(d.docId)}
                   aria-current={open ? "true" : undefined}
                   className={
-                    "flex-1 rounded-lg border px-3 py-2 text-left text-sm " +
+                    "flex-1 rounded-control border px-3 py-2 text-left text-sm outline-none transition-colors duration-(--motion-base) focus-visible:ring-2 focus-visible:ring-(--focus-ring) " +
                     (open
                       ? "border-brand-500 bg-brand-50/40 text-[var(--surface-text)]"
-                      : "border-[var(--surface-border)] bg-[var(--surface-bg)] text-[var(--surface-text)] hover:border-brand-500")
+                      : "border-[var(--surface-border)] bg-[var(--surface-bg)] text-[var(--surface-text)] hover:border-brand-500 hover:bg-[var(--surface-hover)]")
                   }
                 >
-                  <span className="mr-2 text-[10px] font-medium uppercase tracking-wide text-[var(--surface-muted)]">
+                  <span className="mr-2 text-2xs font-medium uppercase tracking-wide text-[var(--surface-muted)]">
                     {KIND_LABEL[d.kind] || "Doc"}
                   </span>
                   {d.filename}
                 </button>
                 {onDelete && (
-                  <button
-                    type="button"
-                    aria-label={`Remove ${d.filename}`}
-                    onClick={() => onDelete(d.docId)}
-                    className="rounded p-1 text-[var(--surface-muted)] hover:text-[var(--surface-text)]"
-                  >
-                    ✕
-                  </button>
+                  <IconButton label={`Remove ${d.filename}`} size="sm" onClick={() => onDelete(d.docId)}>
+                    <X size={14} />
+                  </IconButton>
                 )}
               </li>
             );
@@ -175,15 +167,15 @@ export default function DocumentsPanel({
         >
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-1">
-              <button
-                type="button"
-                aria-label="Previous page"
+              <IconButton
+                label="Previous page"
+                variant="secondary"
+                size="sm"
                 disabled={page <= 1}
                 onClick={() => onJumpToPage?.(page - 1)}
-                className="rounded border border-[var(--surface-border)] px-2 py-1 text-sm disabled:opacity-40"
               >
-                ‹
-              </button>
+                <ChevronLeft size={14} />
+              </IconButton>
               <label className="sr-only" htmlFor="documents-page">
                 Page
               </label>
@@ -198,15 +190,15 @@ export default function DocumentsPanel({
                 className="w-14 rounded border border-[var(--surface-border)] bg-[var(--surface-bg)] px-2 py-1 text-sm text-[var(--surface-text)]"
               />
               <span className="text-xs text-[var(--surface-muted)]">of {total}</span>
-              <button
-                type="button"
-                aria-label="Next page"
+              <IconButton
+                label="Next page"
+                variant="secondary"
+                size="sm"
                 disabled={page >= total}
                 onClick={() => onJumpToPage?.(page + 1)}
-                className="rounded border border-[var(--surface-border)] px-2 py-1 text-sm disabled:opacity-40"
               >
-                ›
-              </button>
+                <ChevronRight size={14} />
+              </IconButton>
             </div>
           </div>
 

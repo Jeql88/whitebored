@@ -1,6 +1,7 @@
-import React, { useEffect, useRef, useState } from "react";
 import PropTypes from "prop-types";
+import * as Popover from "@radix-ui/react-popover";
 import { ChevronDown } from "lucide-react";
+import Button from "../ui/Button";
 
 // "From: Board + 2 docs ▾" — what the chips and chat answers work from. It edits
 // the `from` part of the board's saved scope: the board, and which documents.
@@ -23,25 +24,9 @@ export function scopeLabel(from = DEFAULT_FROM, documents = []) {
 }
 
 export default function ScopeSelector({ scope, documents = [], onScopeChange }) {
-  const [open, setOpen] = useState(false);
-  const ref = useRef(null);
   const from = scope?.from || DEFAULT_FROM;
   const chosen = chosenDocIds(from, documents);
   const sources = (from.board ? 1 : 0) + chosen.length;
-
-  useEffect(() => {
-    if (!open) return undefined;
-    const close = (e) => {
-      if (ref.current && !ref.current.contains(e.target)) setOpen(false);
-    };
-    const onKey = (e) => e.key === "Escape" && setOpen(false);
-    document.addEventListener("mousedown", close);
-    document.addEventListener("keydown", onKey);
-    return () => {
-      document.removeEventListener("mousedown", close);
-      document.removeEventListener("keydown", onKey);
-    };
-  }, [open]);
 
   const change = (nextFrom) => onScopeChange?.({ ...scope, from: nextFrom });
 
@@ -53,59 +38,67 @@ export default function ScopeSelector({ scope, documents = [], onScopeChange }) 
   };
 
   const label = scopeLabel(from, documents);
+  const row =
+    "flex cursor-pointer items-center gap-2 rounded-md px-1.5 py-1 text-xs text-[var(--surface-text)] " +
+    "transition-colors duration-(--motion-fast) hover:bg-[var(--surface-hover)]";
 
+  // A Radix Popover (overhaul slice 41): Escape, an outside click, focus back to
+  // From, and staying on screen are all its job, not hand-written here.
   return (
-    <div ref={ref} className="relative px-3 pt-2">
-      <button
-        type="button"
-        aria-haspopup="true"
-        aria-expanded={open}
-        aria-label={`From: ${label}`}
-        onClick={() => setOpen((o) => !o)}
-        className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-xs text-[var(--surface-muted)] hover:bg-[var(--surface-hover)] hover:text-[var(--surface-text)]"
-      >
-        From: <span className="font-semibold text-[var(--surface-text)]">{label}</span>
-        <ChevronDown size={12} />
-      </button>
-
-      {open && (
-        <fieldset className="absolute bottom-full left-3 z-20 mb-1 w-64 rounded-lg border border-[var(--surface-border)] bg-[var(--surface-card)] p-2 shadow-lg">
-          <legend className="sr-only">Work from</legend>
-          {/* The last ticked source cannot be unticked: working from nothing is
-              never what anyone meant. */}
-          <label className="flex items-center gap-2 rounded px-1.5 py-1 text-xs text-[var(--surface-text)] hover:bg-[var(--surface-hover)]">
-            <input
-              type="checkbox"
-              checked={from.board}
-              disabled={from.board && sources === 1}
-              onChange={() => change({ board: !from.board, docIds: from.docIds })}
-            />
-            Board
-          </label>
-          {documents.map((d) => {
-            const on = chosen.includes(d.docId);
-            return (
-              <label
-                key={d.docId}
-                className="flex items-center gap-2 rounded px-1.5 py-1 text-xs text-[var(--surface-text)] hover:bg-[var(--surface-hover)]"
-              >
+    <div className="px-gutter pt-2">
+      <Popover.Root>
+        <Popover.Trigger asChild>
+          <Button variant="ghost" size="sm" aria-label={`From: ${label}`} className="-ml-1.5">
+            From: <span className="font-semibold text-[var(--surface-text)]">{label}</span>
+            <ChevronDown size={12} />
+          </Button>
+        </Popover.Trigger>
+        <Popover.Portal>
+          <Popover.Content
+            side="top"
+            align="start"
+            sideOffset={4}
+            collisionPadding={8}
+            className="z-50 w-64 rounded-popover border border-[var(--surface-border)] bg-[var(--surface-card)] p-2 shadow-popover outline-none"
+          >
+            <fieldset>
+              <legend className="sr-only">Work from</legend>
+              {/* The last ticked source cannot be unticked: working from nothing is
+                  never what anyone meant. */}
+              <label className={row}>
                 <input
                   type="checkbox"
-                  checked={on}
-                  disabled={on && sources === 1}
-                  onChange={() => toggleDoc(d.docId)}
+                  checked={from.board}
+                  disabled={from.board && sources === 1}
+                  onChange={() => change({ board: !from.board, docIds: from.docIds })}
+                  className="accent-brand-600"
                 />
-                <span className="truncate">{d.filename}</span>
+                Board
               </label>
-            );
-          })}
-          {documents.length === 0 && (
-            <p className="px-1.5 py-1 text-[11px] text-[var(--surface-muted)]">
-              Upload documents in the Documents tab to work from them too.
-            </p>
-          )}
-        </fieldset>
-      )}
+              {documents.map((d) => {
+                const on = chosen.includes(d.docId);
+                return (
+                  <label key={d.docId} className={row}>
+                    <input
+                      type="checkbox"
+                      checked={on}
+                      disabled={on && sources === 1}
+                      onChange={() => toggleDoc(d.docId)}
+                      className="accent-brand-600"
+                    />
+                    <span className="truncate">{d.filename}</span>
+                  </label>
+                );
+              })}
+              {documents.length === 0 && (
+                <p className="px-1.5 py-1 text-caption text-[var(--surface-muted)]">
+                  Upload documents in the Documents tab to work from them too.
+                </p>
+              )}
+            </fieldset>
+          </Popover.Content>
+        </Popover.Portal>
+      </Popover.Root>
     </div>
   );
 }

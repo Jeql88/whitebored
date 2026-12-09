@@ -2,7 +2,10 @@ import React, { useEffect, useRef, useState } from "react";
 import PropTypes from "prop-types";
 import TranscriptionReview from "./TranscriptionReview";
 import { errorMessage } from "./chatErrors";
-import { Send, Square, Plus, NotebookPen, Layers, GraduationCap, ArrowRight } from "lucide-react";
+import Button from "../ui/Button";
+import IconButton from "../ui/IconButton";
+import Chip from "../ui/Chip";
+import { Send, Square, Plus, NotebookPen, Layers, GraduationCap, ArrowRight, X } from "lucide-react";
 
 // The AI "Chat" tab (slice #13, D10/D11) — a NEW panel, distinct from the human
 // "Room" chat (that stays the floating box, renamed). It answers questions about the
@@ -63,7 +66,7 @@ function ProvenanceTag({ source }) {
   return (
     <span
       data-bucket={source.bucket}
-      className={`mt-1 inline-block rounded-full px-2 py-0.5 text-[10px] font-medium ${cls}`}
+      className={`mt-1 inline-block rounded-chip px-2 py-0.5 text-2xs font-medium ${cls}`}
     >
       {source.label}
     </span>
@@ -135,30 +138,21 @@ export default function ChatPanel({
             : "flex h-full w-80 flex-col border-l border-[var(--surface-border)] bg-[var(--surface-card)]"
       }
     >
-      <header className="flex items-center justify-between border-b border-[var(--surface-border)] px-4 py-2.5">
+      <header className="flex items-center justify-between gap-1 border-b border-[var(--surface-border)] px-4 py-2">
         <h2 className="text-sm font-semibold text-[var(--surface-text)]">Chat</h2>
         {onClear && messages.length > 0 && (
-          <button
-            type="button"
-            onClick={() => onClear()}
-            className="ml-auto mr-1 rounded px-1.5 py-0.5 text-[11px] text-[var(--surface-muted)] hover:bg-[var(--surface-hover)] hover:text-[var(--surface-text)]"
-          >
+          <Button variant="ghost" size="sm" onClick={() => onClear()} className="ml-auto">
             Clear chat
-          </button>
+          </Button>
         )}
         {onClose && (
-          <button
-            type="button"
-            aria-label="Close chat"
-            onClick={onClose}
-            className="rounded p-1 text-[var(--surface-muted)] hover:text-[var(--surface-text)]"
-          >
-            ✕
-          </button>
+          <IconButton label="Close chat" size="sm" onClick={onClose}>
+            <X size={14} />
+          </IconButton>
         )}
       </header>
 
-      <div className="flex-1 space-y-3 overflow-y-auto p-3">
+      <div className="flex-1 space-y-3 overflow-y-auto p-gutter">
         {messages.length === 0 && !pending && (
           <p className="text-xs text-[var(--surface-muted)]">
             Ask about your board, notes, or documents. Every answer is tagged with
@@ -175,7 +169,7 @@ export default function ChatPanel({
               className={`flex ${isUser ? "justify-end" : "justify-start"}`}
             >
               <div
-                className={`max-w-[85%] rounded-2xl px-3 py-2 text-sm ${
+                className={`max-w-[85%] rounded-card px-3 py-2 text-sm ${
                   isUser
                     ? "bg-brand-600 text-white"
                     : "bg-[var(--surface-bg)] text-[var(--surface-text)]"
@@ -186,20 +180,16 @@ export default function ChatPanel({
                   <div role="alert" className="flex flex-wrap items-center gap-2">
                     <span>{errorMessage(msg.error)}</span>
                     {onRetry && msg.retry && (
-                      <button
-                        type="button"
-                        onClick={() => onRetry(i)}
-                        className="rounded-full border border-[var(--surface-border)] px-2 py-0.5 text-[11px] font-semibold text-brand-600 hover:border-brand-500 dark:text-brand-300"
-                      >
+                      <Button size="sm" onClick={() => onRetry(i)}>
                         Retry
-                      </button>
+                      </Button>
                     )}
                   </div>
                 ) : (
                   <span className="whitespace-pre-wrap">{msg.text}</span>
                 )}
                 {!isUser && (msg.stopped || msg.interrupted) && (
-                  <span className="mt-1 block text-[10px] italic text-[var(--surface-muted)]">
+                  <span className="mt-1 block text-2xs italic text-[var(--surface-muted)]">
                     {msg.stopped ? "Stopped" : "Cut short"}
                   </span>
                 )}
@@ -218,42 +208,31 @@ export default function ChatPanel({
                     Answered or restored from history, it no longer takes an answer. */}
                 {!isUser && msg.artifact?.kind === "confirm" && !msg.artifact.status && (
                   <div className="mt-2 flex gap-2">
-                    <button
-                      type="button"
-                      onClick={() => onConfirm?.(i, "yes")}
-                      className="rounded-full bg-brand-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-brand-700"
-                    >
+                    <Button variant="primary" size="sm" onClick={() => onConfirm?.(i, "yes")}>
                       Yes, replace
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => onConfirm?.(i, "no")}
-                      className="rounded-full border border-[var(--surface-border)] px-2.5 py-1 text-xs font-medium text-[var(--surface-text)] hover:border-brand-500"
-                    >
+                    </Button>
+                    <Button size="sm" onClick={() => onConfirm?.(i, "no")}>
                       No, keep them
-                    </button>
+                    </Button>
                   </div>
                 )}
                 {!isUser && msg.artifact?.kind === "notes" && (msg.artifact.lines?.length || msg.artifact.count) > 0 && (
-                  <button
-                    type="button"
+                  <Button
+                    variant="ghost"
+                    size="sm"
                     onClick={() => onOpenNotes?.()}
-                    className="mt-1.5 flex items-center gap-1 text-xs font-semibold text-brand-600 hover:text-brand-700 dark:text-brand-300"
+                    className="-ml-2 mt-1 text-brand-600! dark:text-brand-300!"
                   >
                     Open in Notes <ArrowRight size={12} />
-                  </button>
+                  </Button>
                 )}
                 {!isUser && (
                   <div className="flex flex-wrap items-center gap-2">
                     <ProvenanceTag source={msg.source} />
                     {addable && (
-                      <button
-                        type="button"
-                        onClick={() => onAddToNotes?.(msg)}
-                        className="mt-1 inline-flex items-center gap-1 rounded-full border border-[var(--surface-border)] px-2 py-0.5 text-[10px] font-medium text-[var(--surface-muted)] hover:border-brand-500 hover:text-brand-600"
-                      >
-                        <Plus size={11} /> Add to notes
-                      </button>
+                      <Button variant="ghost" size="sm" onClick={() => onAddToNotes?.(msg)} className="mt-1">
+                        <Plus size={12} /> Add to notes
+                      </Button>
                     )}
                   </div>
                 )}
@@ -267,7 +246,7 @@ export default function ChatPanel({
             <div
               data-testid="streaming-reply"
               aria-live="polite"
-              className="max-w-[85%] rounded-2xl bg-[var(--surface-bg)] px-3 py-2 text-sm text-[var(--surface-text)]"
+              className="max-w-[85%] rounded-card bg-[var(--surface-bg)] px-3 py-2 text-sm text-[var(--surface-text)]"
             >
               <span className="whitespace-pre-wrap">{streamingText}</span>
             </div>
@@ -285,57 +264,42 @@ export default function ChatPanel({
       {/* Transcript → scope → chips → input: what the chips will work from sits
           directly above them. */}
       <div className="border-t border-[var(--surface-border)]">{scopeControl}</div>
-      <div className="flex gap-1.5 px-3 pt-2">
+      <div className="flex gap-1.5 px-gutter pt-2">
         {CHIPS.map(({ id, label, working, Icon, prop }) => {
           const running = job === id;
           return (
-            <button
+            <Chip
               key={id}
-              type="button"
-              onClick={() => chipHandlers[prop]?.()}
+              icon={<Icon size={12} />}
+              running={running}
               disabled={busy}
-              aria-busy={running ? "true" : undefined}
-              className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-medium transition-colors disabled:cursor-not-allowed ${
-                running
-                  ? "border-brand-500 bg-brand-50 text-brand-700 dark:bg-brand-600/15 dark:text-brand-300"
-                  : "border-[var(--surface-border)] text-[var(--surface-text)] hover:border-brand-500 hover:text-brand-600 disabled:opacity-50"
-              }`}
+              onClick={() => chipHandlers[prop]?.()}
             >
-              <Icon size={12} />
               {running ? working : label}
-            </button>
+            </Chip>
           );
         })}
       </div>
 
       <form
         onSubmit={send}
-        className="flex gap-2 p-3"
+        className="flex gap-2 p-gutter"
       >
         <input
           value={input}
           onChange={(e) => setInput(e.target.value)}
           placeholder="Ask about your board…"
           autoComplete="off"
-          className="flex-1 rounded-lg border border-[var(--surface-border)] bg-transparent px-3 py-2 text-sm text-[var(--surface-text)] outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-500/30"
+          className="h-control min-w-0 flex-1 rounded-control border border-[var(--surface-border)] bg-transparent px-3 text-sm text-[var(--surface-text)] outline-none transition-colors duration-(--motion-base) placeholder:text-[var(--surface-muted)] focus-visible:border-brand-500 focus-visible:ring-2 focus-visible:ring-(--focus-ring)/40"
         />
         {streaming && onStop ? (
-          <button
-            type="button"
-            aria-label="Stop"
-            onClick={() => onStop()}
-            className="inline-flex items-center justify-center rounded-lg border border-[var(--surface-border)] px-3 text-[var(--surface-text)] hover:border-brand-500 hover:text-brand-600"
-          >
+          <IconButton label="Stop" variant="secondary" side="top" onClick={() => onStop()}>
             <Square size={14} />
-          </button>
+          </IconButton>
         ) : (
-          <button
-            type="submit"
-            aria-label="Send"
-            className="inline-flex items-center justify-center rounded-lg bg-brand-600 px-3 text-white hover:bg-brand-700"
-          >
+          <IconButton label="Send" variant="primary" side="top" type="submit">
             <Send size={16} />
-          </button>
+          </IconButton>
         )}
       </form>
     </aside>

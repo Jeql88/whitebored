@@ -1,6 +1,7 @@
 import React from "react";
 import PropTypes from "prop-types";
-import { AlertTriangle, Check, X } from "lucide-react";
+import { AlertTriangle, Check, X, ArrowUpRight } from "lucide-react";
+import Button from "../ui/Button";
 
 // The notes artifact rendered as a DOCUMENT rather than a list of tagged chips.
 //
@@ -73,7 +74,7 @@ function NoteLine({ line, stepNumber, flags, docName, onHighlight, onCitationCli
   const body = citation ? (
     <>
       {text}
-      <span className="ml-1.5 whitespace-nowrap text-[11px] text-[var(--surface-muted)]">
+      <span className="ml-1.5 whitespace-nowrap text-caption text-[var(--surface-muted)]">
         {docName ? `${docName}, p.${citation.page}` : `p.${citation.page}`}
       </span>
     </>
@@ -82,37 +83,39 @@ function NoteLine({ line, stepNumber, flags, docName, onHighlight, onCitationCli
   );
 
   const shared =
-    "group w-full rounded-md text-left transition-colors " +
-    (clickable ? "cursor-pointer hover:bg-[var(--surface-hover)]" : "cursor-default");
+    "group relative w-full rounded-md text-left outline-none transition-colors duration-(--motion-base) " +
+    (clickable
+      ? "cursor-pointer hover:bg-[var(--surface-hover)] active:bg-[var(--surface-active)] focus-visible:ring-2 focus-visible:ring-(--focus-ring)"
+      : "cursor-default");
 
   const inner = (() => {
     switch (line.kind) {
       case "summary":
         return (
-          <p className="border-l-2 border-brand-500 py-1 pl-3 text-[13px] leading-relaxed text-[var(--surface-text)]">
+          <p className="border-l-2 border-brand-500 py-1 pl-3 text-sm leading-relaxed text-[var(--surface-text)]">
             {body}
           </p>
         );
       case "heading":
         return (
-          <h3 className="mt-3 px-1 pb-1 pt-2 text-[13px] font-semibold tracking-tight text-[var(--surface-text)]">
+          <h3 className="mt-3 px-1 pb-1 pt-2 text-sm font-semibold tracking-tight text-[var(--surface-text)]">
             {body}
           </h3>
         );
       case "sequence-step":
         return (
           <div className="flex gap-2 px-1 py-1">
-            <span className="mt-px flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-brand-600/10 text-[10px] font-semibold text-brand-600">
+            <span className="mt-px flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-brand-600/10 text-2xs font-semibold text-brand-600">
               {stepNumber}
             </span>
-            <span className="text-[13px] leading-relaxed text-[var(--surface-text)]">{body}</span>
+            <span className="text-sm leading-relaxed text-[var(--surface-text)]">{body}</span>
           </div>
         );
       default:
         return (
           <div className="flex gap-2 px-1 py-1">
             <span className="mt-[7px] h-1 w-1 shrink-0 rounded-full bg-[var(--surface-muted)]" />
-            <span className="text-[13px] leading-relaxed text-[var(--surface-text)]">{body}</span>
+            <span className="text-sm leading-relaxed text-[var(--surface-text)]">{body}</span>
           </div>
         );
     }
@@ -127,9 +130,15 @@ function NoteLine({ line, stepNumber, flags, docName, onHighlight, onCitationCli
           onClick={() =>
             citation ? onCitationClick?.(citation) : onHighlight?.(line.sourceElementIds, line)
           }
-          title={citation ? `Open page ${citation.page}` : "Show on board"}
         >
           {inner}
+          {/* Where a click goes: read out, and hinted by an icon on hover. */}
+          <span className="sr-only">{citation ? ` — open page ${citation.page}` : " — show on board"}</span>
+          <ArrowUpRight
+            size={12}
+            aria-hidden="true"
+            className="absolute right-1 top-1.5 text-[var(--surface-muted)] opacity-0 transition-opacity duration-(--motion-base) group-hover:opacity-100 group-focus-visible:opacity-100"
+          />
         </button>
       ) : (
         <div className={shared}>{inner}</div>
@@ -139,7 +148,7 @@ function NoteLine({ line, stepNumber, flags, docName, onHighlight, onCitationCli
       {flags?.map((flag) => (
         <div
           key={flag.id}
-          className="ml-3 mt-1 rounded-md border border-amber-300/60 bg-amber-50 p-2 text-[11px] dark:border-amber-500/30 dark:bg-amber-950/40"
+          className="ml-3 mt-1 rounded-md border border-amber-300/60 bg-amber-50 p-2 text-caption dark:border-amber-500/30 dark:bg-amber-950/40"
         >
           <p className="flex items-start gap-1.5 font-medium text-amber-900 dark:text-amber-200">
             <AlertTriangle size={12} className="mt-px shrink-0" />
@@ -151,20 +160,12 @@ function NoteLine({ line, stepNumber, flags, docName, onHighlight, onCitationCli
             </p>
           )}
           <div className="mt-1.5 flex gap-1.5 pl-4">
-            <button
-              type="button"
-              onClick={() => onAcceptFlag?.(flag)}
-              className="inline-flex items-center gap-1 rounded border border-amber-400/60 px-1.5 py-0.5 font-medium text-amber-900 hover:bg-amber-100 dark:text-amber-200 dark:hover:bg-amber-900/40"
-            >
-              <Check size={10} /> Accept
-            </button>
-            <button
-              type="button"
-              onClick={() => onDismissFlag?.(flag)}
-              className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-amber-800/70 hover:bg-amber-100 dark:text-amber-300/60 dark:hover:bg-amber-900/40"
-            >
-              <X size={10} /> Dismiss
-            </button>
+            <Button size="sm" onClick={() => onAcceptFlag?.(flag)} className="h-6! px-2!">
+              <Check size={11} /> Accept
+            </Button>
+            <Button variant="ghost" size="sm" onClick={() => onDismissFlag?.(flag)} className="h-6! px-2!">
+              <X size={11} /> Dismiss
+            </Button>
           </div>
         </div>
       ))}
@@ -232,11 +233,11 @@ export default function NotesDocument({
 
       {unmatched.length > 0 && (
         <section className="mt-3 border-t border-[var(--surface-border)] pt-2">
-          <h4 className="mb-1 text-[11px] font-semibold text-[var(--surface-muted)]">
+          <h4 className="mb-1 text-caption font-semibold text-[var(--surface-muted)]">
             Other things your sources disagree with
           </h4>
           {unmatched.map((flag) => (
-            <p key={flag.id} className="mb-1 text-[11px] text-[var(--surface-muted)]">
+            <p key={flag.id} className="mb-1 text-caption text-[var(--surface-muted)]">
               {flag.sourceClaim}
             </p>
           ))}
@@ -247,7 +248,7 @@ export default function NotesDocument({
           board does not. Surfaced, never auto-added (D16 story 32). */}
       {gaps.length > 0 && (
         <section className="mt-3 border-t border-[var(--surface-border)] pt-2">
-          <h4 className="mb-1.5 text-[11px] font-semibold text-[var(--surface-muted)]">
+          <h4 className="mb-1.5 text-caption font-semibold text-[var(--surface-muted)]">
             Not on your board yet
           </h4>
           <ul className="flex flex-col gap-1">
@@ -256,7 +257,7 @@ export default function NotesDocument({
                 <button
                   type="button"
                   onClick={() => onCitationClick?.({ docId: topic.docId, page: topic.pageStart })}
-                  className="text-left text-[11px] text-[var(--surface-muted)] underline-offset-2 hover:text-[var(--surface-text)] hover:underline"
+                  className="rounded-sm text-left text-caption text-[var(--surface-muted)] underline-offset-2 outline-none transition-colors duration-(--motion-fast) hover:text-[var(--surface-text)] hover:underline focus-visible:ring-2 focus-visible:ring-(--focus-ring)"
                 >
                   {topic.label}
                   {topic.pageStart != null && (

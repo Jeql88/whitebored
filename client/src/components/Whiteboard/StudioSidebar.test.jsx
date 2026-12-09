@@ -292,6 +292,17 @@ describe("StudioSidebar — scope selector", () => {
     expect(screen.getByRole("checkbox", { name: "Board" })).toBeDisabled();
   });
 
+  it("closes on Escape and gives focus back to From", async () => {
+    renderSidebar({ documents: docs, scope: withFrom({ board: true, docIds: null }), onScopeChange: vi.fn() });
+    const trigger = screen.getByRole("button", { name: /^from:/i });
+
+    await userEvent.click(trigger);
+    expect(screen.getByRole("checkbox", { name: "Board" })).toBeInTheDocument();
+    await userEvent.keyboard("{Escape}");
+    expect(screen.queryByRole("checkbox", { name: "Board" })).toBeNull();
+    expect(trigger).toHaveFocus();
+  });
+
   it("follows a scope set by typing in chat", () => {
     const { rerender } = render(
       <StudioSidebar activeTab="chat" documents={docs} scope={withFrom({ board: true, docIds: null })} />
@@ -355,5 +366,47 @@ describe("StudioSidebar — chat history", () => {
       messages: [{ role: "assistant", text: "I couldn't make out 2 words.", artifact: { kind: "review", count: 2 } }],
     });
     expect(screen.queryByRole("region", { name: /transcription review/i })).not.toBeInTheDocument();
+  });
+
+  // Slice 41: panels show a placeholder while their data loads, rather than an
+  // empty state that then jumps.
+  describe("while loading", () => {
+    const placeholders = (container) => container.querySelectorAll("[data-skeleton]").length;
+
+    it("the Notes tab shows skeletons, not 'No notes yet'", () => {
+      const { container } = renderSidebar({ activeTab: "notes", notesLines: [], notesLoading: true });
+      expect(placeholders(container)).toBeGreaterThan(0);
+      expect(screen.queryByText(/no notes yet/i)).toBeNull();
+      expect(screen.getByRole("status")).toHaveTextContent(/loading notes/i);
+    });
+
+    it("the Documents tab shows skeletons, not 'No documents yet'", () => {
+      const { container } = renderSidebar({ activeTab: "documents", documentsLoading: true });
+      expect(placeholders(container)).toBeGreaterThan(0);
+      expect(screen.queryByText(/no documents yet/i)).toBeNull();
+      expect(screen.getByRole("status")).toHaveTextContent(/loading documents/i);
+    });
+
+    it("loaded notes show at once, even while a refresh is in flight", () => {
+      const { container } = renderSidebar({
+        activeTab: "notes",
+        notesLines: [{ id: "l1", text: "Mitosis has four phases", kind: "bullet" }],
+        notesLoading: true,
+      });
+      expect(placeholders(container)).toBe(0);
+      expect(screen.getByText("Mitosis has four phases")).toBeInTheDocument();
+    });
+
+    it("once loaded, the empty states come back", () => {
+      renderSidebar({ activeTab: "notes", notesLines: [], notesLoading: false });
+      expect(screen.getByText(/no notes yet/i)).toBeInTheDocument();
+    });
+  });
+
+  it("closes from a named close button", async () => {
+    const onClose = vi.fn();
+    renderSidebar({ onClose });
+    await userEvent.click(screen.getByRole("button", { name: "Close study tools" }));
+    expect(onClose).toHaveBeenCalled();
   });
 });
