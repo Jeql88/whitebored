@@ -28,9 +28,9 @@ const MODELS = [
     vision: true,
   },
   {
-    id: "gemini-3.7-flash",
-    label: "Flash 3.7",
-    note: "Stronger reasoning, slower.",
+    id: "gemini-4-hydrogen",
+    label: "Gemini 4 Hydrogen",
+    note: "Google's recommended default. Best for writing; no minimal thinking.",
     vision: true,
   },
   {
@@ -53,17 +53,21 @@ const BY_ID = new Map(MODELS.map((m) => [m.id, m]));
 // fastest model first. Writing notes is one call over text where quality shows, so
 // it leads with a stronger model. Both end at the same tail, giving every request
 // several separate quotas to fall through before it can fail.
+//
+// gemini-3.7-flash was retired (Google now routes it to 3.8 Flash, so it only spent
+// 3.8's quota twice). gemini-4-hydrogen is kept OUT of the read order: board reads
+// ask for MINIMAL thinking, which Hydrogen doesn't offer (its lowest level is LOW),
+// and that 400 would fail the read instead of falling through.
 const READ_ORDER = [
   "gemini-3.5-flash-lite",
   "gemini-3.1-flash-lite",
   "gemini-3.8-flash",
-  "gemini-3.7-flash",
   "gemini-3.6-flash",
 ];
 
 const WRITE_ORDER = [
+  "gemini-4-hydrogen",
   "gemini-3.8-flash",
-  "gemini-3.7-flash",
   "gemini-3.5-flash-lite",
   "gemini-3.1-flash-lite",
   "gemini-3.6-flash",
