@@ -17,6 +17,16 @@
 /* Dark mode driven by a `.dark` class on <html> (toggled by ThemeProvider). */
 @custom-variant dark (&:where(.dark, .dark *));
 
+/* Tailwind v4 dropped the pointer cursor from buttons. Put it back for every enabled
+   button. It sits in the base layer, so utilities such as `disabled:cursor-not-allowed`
+   still win, and Excalidraw's unlayered styles keep their own cursors. */
+@layer base {
+  button:not(:disabled):not([aria-disabled="true"]),
+  [role="button"]:not([aria-disabled="true"]) {
+    cursor: pointer;
+  }
+}
+
 /* Design tokens */
 @theme {
   --color-brand-50: #eff6ff;
