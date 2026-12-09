@@ -18,6 +18,7 @@ import AdminStats from "./components/Admin/AdminStats";
 import AdminUsers from "./components/Admin/AdminUsers";
 import AdminBoards from "./components/Admin/AdminBoards";
 import AdminLive from "./components/Admin/AdminLive";
+import Toaster from "./components/ui/Toast";
 import { ThemeProvider } from "./theme/ThemeContext";
 
 const WhiteboardEditor = lazy(() =>
@@ -127,6 +128,8 @@ export default function App() {
         </Routes>
       </OttExchange>
       </Router>
+      {/* The one place toasts appear, for every screen (slice 40). */}
+      <Toaster />
     </ThemeProvider>
   );
 }

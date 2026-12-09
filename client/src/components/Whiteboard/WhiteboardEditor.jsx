@@ -43,6 +43,7 @@ import commandsModule from "../../../../server/aichat/commands.js";
 import StudioSidebar from "./StudioSidebar";
 import Minimap from "./Minimap";
 import SharePanel from "./SharePanel";
+import { toast } from "../ui/toastStore";
 
 const SCENE_DEBOUNCE_MS = 250;
 const CURSOR_THROTTLE_MS = 50;
@@ -127,7 +128,6 @@ export default function WhiteboardEditor() {
   const [copied, setCopied] = useState(false);
   const [socket, setSocket] = useState(null);
   const [disconnected, setDisconnected] = useState(false);
-  const [toast, setToast] = useState("");
   const [shareMode, setShareMode] = useState("edit");   // "edit" | "view"
   const [shareAccess, setShareAccess] = useState("anyone"); // "anyone" | "auth"
   const [showSharePanel, setShowSharePanel] = useState(false);
@@ -562,10 +562,10 @@ export default function WhiteboardEditor() {
     const onNotesSaved = ({ boardId, record }) => {
       if (boardId !== whiteboardId) return;
       setNotesLines(record?.lines || []);
-      showToast("Added to your notes.");
+      toast.success("Added to your notes.");
     };
     const onNotesError = ({ boardId }) => {
-      if (boardId === whiteboardId) showToast("Couldn't add that to your notes. Try again.");
+      if (boardId === whiteboardId) toast.error("Couldn't add that to your notes. Try again.");
     };
     socket.on("notesDone", onNotesSaved);
     socket.on("notesError", onNotesError);
@@ -791,7 +791,7 @@ export default function WhiteboardEditor() {
     const els = api.getSceneElements();
     console.info("[whitebored] generate: scene elements =", els.length);
     if (!els.length) {
-      showToast("Nothing on the board to read yet.");
+      toast("Nothing on the board to read yet.");
       return null;
     }
 
@@ -800,7 +800,7 @@ export default function WhiteboardEditor() {
     // that silently looked identical to the button not working at all.
     console.info("[whitebored] generate: crops =", crops.length, crops.map((c) => c.kind));
     if (!crops.length) {
-      showToast("Nothing readable found on the board.");
+      toast("Nothing readable found on the board.");
       return null;
     }
     // The elements let the server stamp the reading with the board's version, which
@@ -809,14 +809,14 @@ export default function WhiteboardEditor() {
       elements: els.filter((el) => !el.isDeleted),
     });
     if (result?.error) {
-      showToast(result.reason || result.error);
+      toast.error(result.reason || result.error);
       return null;
     }
     // A failed read shows [unclear] on every crop, which is indistinguishable from
     // genuinely illegible handwriting. Say which it was.
     if (result.readFailure) {
       console.error("[whitebored] board read failed:", result.readFailure);
-      showToast(readFailureMessage(result.readFailure));
+      toast.error(readFailureMessage(result.readFailure));
     }
     return result.artifact;
   }, [whiteboardId]);
@@ -831,7 +831,7 @@ export default function WhiteboardEditor() {
     if (!api || !sourceElementIds?.length) return;
     const ids = new Set(sourceElementIds);
     const targets = api.getSceneElements().filter((el) => ids.has(el.id));
-    if (!targets.length) return showToast("Those shapes are no longer on the board.");
+    if (!targets.length) return toast("Those shapes are no longer on the board.");
     api.scrollToContent(targets, { fitToContent: true, animate: true });
     api.updateScene({ appState: { selectedElementIds: Object.fromEntries([...ids].map((id) => [id, true])) } });
   }, []);
@@ -967,11 +967,6 @@ export default function WhiteboardEditor() {
     apiRef.current?.scrollToContent(undefined, { fitToViewport: true });
   };
 
-  const showToast = (msg) => {
-    setToast(msg);
-    setTimeout(() => setToast(""), 4000);
-  };
-
   // Excalidraw caches its canvas size, so when the docked sidebar opens or closes
   // the container changes width but the canvas does not — leaving pointer input
   // offset from the cursor. refresh() makes it re-measure. Deferred a frame so it
@@ -1016,7 +1011,7 @@ export default function WhiteboardEditor() {
     try {
       setDocuments(await getBoardDocuments(whiteboardId));
     } catch {
-      showToast("Couldn't load documents.");
+      toast.error("Couldn't load documents.");
     }
   }, [whiteboardId]);
 
@@ -1027,7 +1022,7 @@ export default function WhiteboardEditor() {
         setActiveDoc(doc);
         setActivePage(1);
       } catch {
-        showToast("Couldn't open that document.");
+        toast.error("Couldn't open that document.");
       }
     },
     [whiteboardId]
@@ -1053,21 +1048,21 @@ export default function WhiteboardEditor() {
         if (kind === "text") body.text = await file.text();
         if (kind === "pdf") {
           // Page text is read in the browser (D13 — the server has no PDF infra).
-          showToast("Reading PDF text…");
+          toast("Reading PDF text…");
           body.pageTexts = await extractPdfPageTexts(file);
           // Catch a scan HERE rather than uploading megabytes the server will
           // refuse: the user gets the real reason instead of a generic 422.
           if (!hasTextLayer(body.pageTexts)) {
-            return showToast("That PDF has no selectable text (it looks scanned), so it can't be searched yet.");
+            return toast.error("That PDF has no selectable text (it looks scanned), so it can't be searched yet.");
           }
         }
 
         const summary = await uploadBoardDocument(whiteboardId, body);
-        if (summary?.error) return showToast(summary.error);
+        if (summary?.error) return toast.error(summary.error);
         await refreshDocuments();
-        showToast(`Added ${file.name}.`);
+        toast.success(`Added ${file.name}.`);
       } catch {
-        showToast("Couldn't upload that file.");
+        toast.error("Couldn't upload that file.");
       } finally {
         setUploadingDoc(false);
       }
@@ -1082,7 +1077,7 @@ export default function WhiteboardEditor() {
         if (activeDoc && activeDoc.docId === docId) setActiveDoc(null);
         await refreshDocuments();
       } catch {
-        showToast("Couldn't delete that document.");
+        toast.error("Couldn't delete that document.");
       }
     },
     [whiteboardId, activeDoc, refreshDocuments]
@@ -1206,7 +1201,7 @@ export default function WhiteboardEditor() {
       await updateShareSettings(whiteboardId, { shareAccess: next });
       setShareAccess(next);
     } catch {
-      showToast("Couldn't update share settings.");
+      toast.error("Couldn't update share settings.");
     }
   };
 
@@ -1248,7 +1243,7 @@ export default function WhiteboardEditor() {
             onShareModeChange={(m) => {
               updateShareSettings(whiteboardId, { shareMode: m })
                 .then(() => { setShareMode(m); socket?.emit("shareModeChanged", { whiteboardId, shareMode: m }); })
-                .catch(() => showToast("Couldn't update share settings."));
+                .catch(() => toast.error("Couldn't update share settings."));
             }}
             onShareAccessChange={saveShareAccess}
             onClose={() => setShowSharePanel(false)}
@@ -1276,11 +1271,6 @@ export default function WhiteboardEditor() {
         {disconnected && (
           <div className="pointer-events-none absolute left-1/2 top-3 z-30 -translate-x-1/2 rounded-full bg-amber-500/95 px-3 py-1 text-xs font-medium text-white shadow-lg">
             Reconnecting…
-          </div>
-        )}
-        {toast && (
-          <div className="pointer-events-none absolute left-1/2 top-3 z-30 -translate-x-1/2 rounded-lg bg-slate-900/95 px-4 py-2 text-sm font-medium text-white shadow-lg">
-            {toast}
           </div>
         )}
         <Excalidraw
