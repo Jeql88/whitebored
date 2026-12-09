@@ -14,6 +14,7 @@ const config = require("./config");
 const { connectDB, getCollections, client } = require("./db");
 const { initSocket } = require("./socket");
 const { auth } = require("./auth");
+const { ownFrontend } = require("./oauthRedirect");
 const whiteboardRoutes = require("./routes/whiteboards");
 const documentRoutes = require("./routes/documents");
 const cardRoutes = require("./routes/cards");
@@ -64,8 +65,8 @@ app.all("/api/auth/*splat", toNodeHandler(auth));
 // callbackURL points to /api/oauth/done on this server so we can generate an OTT
 // after BetterAuth sets the session, then redirect to Vercel with ?ott=.
 app.get("/api/oauth/google", async (req, res) => {
-  const finalCallbackURL = req.query.callbackURL || config.CLIENT_ORIGIN + "/whiteboards";
-  const errorCallbackURL = req.query.errorCallbackURL || config.CLIENT_ORIGIN + "/login";
+  const finalCallbackURL = ownFrontend(req.query.callbackURL, config.CLIENT_ORIGIN + "/whiteboards", config.CLIENT_ORIGIN);
+  const errorCallbackURL = ownFrontend(req.query.errorCallbackURL, config.CLIENT_ORIGIN + "/login", config.CLIENT_ORIGIN);
   const doneURL = `${config.BETTER_AUTH_URL}/api/oauth/done?to=${encodeURIComponent(finalCallbackURL)}&err=${encodeURIComponent(errorCallbackURL)}`;
   try {
     const result = await auth.api.signInSocial({
@@ -90,8 +91,9 @@ app.get("/api/oauth/google", async (req, res) => {
 // We generate a one-time-token and redirect to Vercel with ?ott= so the
 // frontend can exchange it for a session without needing the cross-origin cookie.
 app.get("/api/oauth/done", async (req, res) => {
-  const to = req.query.to || config.CLIENT_ORIGIN + "/whiteboards";
-  const err = req.query.err || config.CLIENT_ORIGIN + "/login";
+  // Checked again here: anyone can call /done directly and skip /google's check.
+  const to = ownFrontend(req.query.to, config.CLIENT_ORIGIN + "/whiteboards", config.CLIENT_ORIGIN);
+  const err = ownFrontend(req.query.err, config.CLIENT_ORIGIN + "/login", config.CLIENT_ORIGIN);
   try {
     const headers = new Headers({ cookie: req.headers.cookie || "" });
     const ottResult = await auth.api.generateOneTimeToken({ headers, asResponse: true });
