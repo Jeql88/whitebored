@@ -24,7 +24,10 @@ export const VARIANTS = {
 };
 
 // A text input or select at control height (overhaul slice 43): the same border,
-// radius and keyboard focus ring as the buttons beside it.
+// radius and keyboard focus ring as the buttons beside it. To change a property it
+// already sets (width, height, padding, text size, background), add the override
+// with Tailwind's important suffix (`w-auto!`, `h-control-sm!`): two utilities for
+// one property otherwise resolve by stylesheet order, not by class order.
 export const FIELD =
   "h-control w-full rounded-control border border-[var(--surface-border)] bg-[var(--surface-card)] px-3 text-sm " +
   "text-[var(--surface-text)] outline-none transition-colors duration-(--motion-base) " +

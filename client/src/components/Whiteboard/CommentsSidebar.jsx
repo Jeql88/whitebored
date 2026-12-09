@@ -102,7 +102,7 @@ export default function CommentsSidebar({
           onChange={(e) => setInput(e.target.value)}
           aria-label="Add a comment"
           placeholder="Add a comment…"
-          className={cx(FIELD, "min-w-0 flex-1 bg-transparent")}
+          className={cx(FIELD, "min-w-0 flex-1 bg-transparent!")}
         />
         <IconButton label="Send comment" type="submit" variant="primary" loading={adding} side="top">
           <Send size={16} />

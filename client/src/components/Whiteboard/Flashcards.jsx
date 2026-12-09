@@ -25,8 +25,8 @@ import IconButton from "../ui/IconButton";
 //     (Again = 1 / a lapse, Good = 4, Easy = 5) rather than the raw 0–5.
 //   - Relationship cards (story 37) render with a small "From your diagram" badge so
 //     the user knows the question came from the board's arrows, not just the text.
-//   - Responsive (D22): a docked right COLUMN on wide screens and a slide-over SHEET on
-//     narrow. `variant` picks the chrome; `onClose` dismisses the
+//   - Responsive (D22): docked fills its column (the study page's centred panel) on
+//     wide screens; a slide-over SHEET on narrow. `variant` picks the chrome; `onClose` dismisses the
 //     sheet.
 //
 // Props (the seam):
@@ -73,7 +73,7 @@ export default function Flashcards({
 
   const chrome = isSheet
     ? "fixed inset-y-0 right-0 z-40 flex w-full max-w-sm flex-col gap-4 border-l border-[var(--surface-border)] bg-[var(--surface-card)] p-4 shadow-xl"
-    : "flex h-full w-80 flex-col gap-4 border-l border-[var(--surface-border)] bg-[var(--surface-card)] p-4";
+    : "flex h-full w-full flex-col gap-4 bg-[var(--surface-card)] p-4";
 
   return (
     <aside aria-label="Flashcards" data-variant={variant} className={chrome}>

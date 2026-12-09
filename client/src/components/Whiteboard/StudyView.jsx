@@ -109,7 +109,7 @@ export default function StudyView({
               </Button>
             ))
           ) : (
-            <span className="rounded-lg border border-brand-500 bg-brand-50/40 px-3 py-1.5 font-medium text-[var(--surface-text)]">
+            <span className="rounded-chip bg-brand-50 px-2.5 py-1 font-medium text-brand-700 dark:bg-brand-600/15 dark:text-brand-300">
               {DECK_LABELS[deck]}
             </span>
           )}
@@ -117,7 +117,7 @@ export default function StudyView({
       </header>
 
       <main className="flex flex-1 items-stretch justify-center overflow-hidden">
-        <div className="flex w-full max-w-2xl flex-col">
+        <div className="flex w-full max-w-2xl flex-col border-x border-[var(--surface-border)] bg-[var(--surface-card)]">
           {view === VIEWS.FLASHCARDS ? (
             <div className="flex h-full flex-col">
               <div className="flex-1 overflow-hidden">

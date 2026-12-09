@@ -249,7 +249,7 @@ export default function WhiteboardHome() {
               aria-label="Sort boards"
               value={sortBy}
               onChange={(e) => setSortBy(e.target.value)}
-              className={cx(FIELD, "w-auto cursor-pointer")}
+              className={cx(FIELD, "w-auto! cursor-pointer")}
             >
               {SORT_OPTIONS.map((o) => (
                 <option key={o.value} value={o.value}>{o.label}</option>

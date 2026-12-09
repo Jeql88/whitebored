@@ -137,6 +137,13 @@ export default function EditorToolbar({
               sideOffset={6}
               collisionPadding={8}
               aria-label="Share board"
+              // Focus the panel itself, not its first control: focusing the close
+              // button on open would also pop its tooltip every time.
+              onOpenAutoFocus={(e) => {
+                e.preventDefault();
+                e.currentTarget.focus();
+              }}
+              tabIndex={-1}
               className="z-40 max-h-[var(--radix-popover-content-available-height)] w-80 max-w-[calc(100vw-16px)] overflow-y-auto rounded-popover border border-[var(--surface-border)] bg-[var(--surface-card)] p-4 shadow-popover outline-none"
             >
               {sharePanel}

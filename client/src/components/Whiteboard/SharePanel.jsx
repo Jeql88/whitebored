@@ -110,13 +110,13 @@ export default function SharePanel({
               onChange={(e) => { setAddEmail(e.target.value); setAddError(""); }}
               aria-label="Email address to invite"
               placeholder="Email address"
-              className={cx(FIELD, "h-control-sm min-w-0 flex-1 bg-transparent px-2.5 text-xs")}
+              className={cx(FIELD, "h-control-sm! min-w-0 flex-1 bg-transparent! px-2.5! text-xs!")}
             />
             <select
               aria-label="Role for the person you invite"
               value={addRole}
               onChange={(e) => setAddRole(e.target.value)}
-              className={cx(FIELD, "h-control-sm w-auto cursor-pointer px-1.5 text-xs")}
+              className={cx(FIELD, "h-control-sm! w-auto! shrink-0 cursor-pointer px-1.5! text-xs!")}
             >
               {ROLES.map((r) => <option key={r} value={r}>{ROLE_LABEL[r]}</option>)}
             </select>
@@ -166,7 +166,7 @@ export default function SharePanel({
                     aria-label={`Role for ${c.name || c.email}`}
                     value={c.role}
                     onChange={(e) => handleRoleChange(c.userId, e.target.value)}
-                    className={cx(FIELD, "h-6 w-auto cursor-pointer px-1 text-xs")}
+                    className={cx(FIELD, "h-6! w-auto! shrink-0 cursor-pointer px-1! text-xs!")}
                   >
                     {ROLES.map((r) => <option key={r} value={r}>{ROLE_LABEL[r]}</option>)}
                   </select>
