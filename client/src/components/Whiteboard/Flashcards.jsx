@@ -1,5 +1,8 @@
 import React, { useState } from "react";
 import PropTypes from "prop-types";
+import { X } from "lucide-react";
+import Button from "../ui/Button";
+import IconButton from "../ui/IconButton";
 
 // The Flashcards study view (slice #8, D17/D18). Like
 // TranscriptionReview, this is a thin, PROP-DRIVEN shell: the caller owns the cards
@@ -77,14 +80,9 @@ export default function Flashcards({
       <header className="flex items-center justify-between">
         <h2 className="text-sm font-semibold text-[var(--surface-text)]">Flashcards</h2>
         {isSheet && onClose && (
-          <button
-            type="button"
-            aria-label="Close flashcards"
-            onClick={onClose}
-            className="rounded p-1 text-[var(--surface-muted)] hover:text-[var(--surface-text)]"
-          >
-            ✕
-          </button>
+          <IconButton label="Close flashcards" size="sm" onClick={onClose}>
+            <X size={14} />
+          </IconButton>
         )}
       </header>
 
@@ -101,7 +99,7 @@ export default function Flashcards({
           <div className="flex flex-1 flex-col gap-3 overflow-y-auto">
             <div className="rounded-lg border border-[var(--surface-border)] bg-[var(--surface-bg)] p-4">
               {card.relationship && (
-                <span className="mb-2 inline-block rounded bg-brand-50 px-2 py-0.5 text-[10px] font-medium uppercase tracking-wide text-brand-700">
+                <span className="mb-2 inline-block rounded bg-brand-50 px-2 py-0.5 text-2xs font-medium uppercase tracking-wide text-brand-700">
                   From your diagram
                 </span>
               )}
@@ -126,37 +124,24 @@ export default function Flashcards({
             )}
 
             {hasSource(card) && (
-              <button
-                type="button"
-                onClick={() => onRevealSource?.(card.sourceElementIds, card)}
-                className="inline-flex items-center justify-center rounded-lg border border-[var(--surface-border)] px-3 py-2 text-sm text-[var(--surface-text)] hover:border-brand-500 hover:bg-brand-50/40"
-              >
+              <Button onClick={() => onRevealSource?.(card.sourceElementIds, card)}>
                 Show on board
-              </button>
+              </Button>
             )}
           </div>
 
           {revealed ? (
             <div className="flex gap-2">
               {GRADES.map((g) => (
-                <button
-                  key={g.grade}
-                  type="button"
-                  onClick={() => onGrade?.(card, g.grade)}
-                  className="flex-1 rounded-lg border border-[var(--surface-border)] px-3 py-2 text-sm font-medium text-[var(--surface-text)] hover:border-brand-500 hover:bg-brand-50/40"
-                >
+                <Button key={g.grade} onClick={() => onGrade?.(card, g.grade)} className="flex-1">
                   {g.label}
-                </button>
+                </Button>
               ))}
             </div>
           ) : (
-            <button
-              type="button"
-              onClick={() => setRevealedIndex(index)}
-              className="inline-flex items-center justify-center rounded-lg bg-brand-600 px-4 py-2 text-sm font-medium text-white hover:bg-brand-700"
-            >
+            <Button variant="primary" onClick={() => setRevealedIndex(index)}>
               Show answer
-            </button>
+            </Button>
           )}
         </>
       )}

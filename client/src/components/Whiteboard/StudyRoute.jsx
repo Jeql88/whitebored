@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import StudyView from "./StudyView";
 import { getBoardCards, getBoardDocuments, gradeBoardCard } from "../../api/whiteboard";
+import Spinner from "../ui/Spinner";
 
 // StudyRoute — the full-screen study ROUTE container (slice #9, D22/story 41). Mounted
 // at /whiteboard/:id/study, it is the dedicated full view for studying a board's cards
@@ -88,8 +89,11 @@ export default function StudyRoute() {
 
   if (loading) {
     return (
-      <div className="flex h-screen w-screen flex-col items-center justify-center gap-3 bg-[var(--surface-bg)] text-[var(--surface-muted)]">
-        <div className="h-7 w-7 animate-spin rounded-full border-2 border-current border-t-transparent" />
+      <div
+        role="status"
+        className="flex h-screen w-screen flex-col items-center justify-center gap-3 bg-[var(--surface-bg)] text-[var(--surface-muted)]"
+      >
+        <Spinner size={24} />
         <p className="text-sm">Loading study session…</p>
       </div>
     );

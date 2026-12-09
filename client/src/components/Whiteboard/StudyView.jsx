@@ -2,6 +2,8 @@ import React, { useState } from "react";
 import PropTypes from "prop-types";
 import Flashcards from "./Flashcards";
 import MockExam from "./MockExam";
+import { ArrowLeft, ChevronLeft, ChevronRight } from "lucide-react";
+import Button from "../ui/Button";
 
 // StudyView — the full-screen study surface (slice #9, D22/story 41). Studying is NOT
 // cramped into a side tab: flashcards and the mock exam open in their own full view.
@@ -57,13 +59,9 @@ export default function StudyView({
     <div className="flex h-screen w-screen flex-col bg-[var(--surface-bg)]">
       <header className="flex items-center justify-between gap-4 border-b border-[var(--surface-border)] bg-[var(--surface-card)] px-4 py-3">
         <div className="flex items-center gap-4">
-          <button
-            type="button"
-            onClick={onExit}
-            className="rounded-lg border border-[var(--surface-border)] px-3 py-1.5 text-sm text-[var(--surface-text)] hover:border-brand-500 hover:bg-brand-50/40"
-          >
-            ← Back to board
-          </button>
+          <Button onClick={onExit}>
+            <ArrowLeft size={14} /> Back to board
+          </Button>
           {boardName && (
             <span className="text-sm font-medium text-[var(--surface-text)]">
               {boardName}
@@ -95,20 +93,19 @@ export default function StudyView({
         >
           {decks.length > 1 ? (
             decks.map((d) => (
-              <button
+              <Button
                 key={d}
-                type="button"
+                size="sm"
                 aria-pressed={d === deck}
                 onClick={() => pickDeck(d)}
                 className={
-                  "rounded-lg border px-3 py-1.5 font-medium " +
-                  (d === deck
-                    ? "border-brand-500 bg-brand-50/40 text-[var(--surface-text)]"
-                    : "border-[var(--surface-border)] hover:text-[var(--surface-text)]")
+                  d === deck
+                    ? "border-brand-500! bg-brand-50! text-brand-700! dark:bg-brand-600/15! dark:text-brand-300!"
+                    : ""
                 }
               >
                 {DECK_LABELS[d]}
-              </button>
+              </Button>
             ))
           ) : (
             <span className="rounded-lg border border-brand-500 bg-brand-50/40 px-3 py-1.5 font-medium text-[var(--surface-text)]">
@@ -137,22 +134,15 @@ export default function StudyView({
               </div>
               {cards.length > 0 && (
                 <nav className="flex items-center justify-between border-t border-[var(--surface-border)] px-4 py-3">
-                  <button
-                    type="button"
-                    onClick={() => setIndex((i) => Math.max(0, i - 1))}
-                    disabled={index <= 0}
-                    className="rounded-lg border border-[var(--surface-border)] px-4 py-2 text-sm text-[var(--surface-text)] disabled:opacity-40 hover:border-brand-500 hover:bg-brand-50/40"
-                  >
-                    Previous
-                  </button>
-                  <button
-                    type="button"
+                  <Button onClick={() => setIndex((i) => Math.max(0, i - 1))} disabled={index <= 0}>
+                    <ChevronLeft size={14} /> Previous
+                  </Button>
+                  <Button
                     onClick={() => setIndex((i) => Math.min(cards.length - 1, i + 1))}
                     disabled={atEnd}
-                    className="rounded-lg border border-[var(--surface-border)] px-4 py-2 text-sm text-[var(--surface-text)] disabled:opacity-40 hover:border-brand-500 hover:bg-brand-50/40"
                   >
-                    Next
-                  </button>
+                    Next <ChevronRight size={14} />
+                  </Button>
                 </nav>
               )}
             </div>
@@ -178,10 +168,11 @@ function ViewTab({ id, label, active, onSelect }) {
       aria-selected={active}
       onClick={() => onSelect(id)}
       className={
-        "rounded px-3 py-1.5 text-sm font-medium " +
+        "rounded-md px-3 py-1.5 text-sm font-medium outline-none transition-colors duration-(--motion-base) ease-(--ease-control) " +
+        "focus-visible:ring-2 focus-visible:ring-(--focus-ring) " +
         (active
-          ? "bg-[var(--surface-card)] text-[var(--surface-text)] shadow-sm"
-          : "text-[var(--surface-muted)] hover:text-[var(--surface-text)]")
+          ? "bg-[var(--surface-card)] text-[var(--surface-text)] shadow-card"
+          : "text-[var(--surface-muted)] hover:bg-[var(--surface-hover)] hover:text-[var(--surface-text)]")
       }
     >
       {label}
