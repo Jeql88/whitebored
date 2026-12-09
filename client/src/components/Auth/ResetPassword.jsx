@@ -1,10 +1,10 @@
 import React, { useState } from "react";
-import { useSearchParams, useNavigate, Link } from "react-router-dom";
+import { useSearchParams, useNavigate } from "react-router-dom";
 import { authClient } from "../../lib/auth-client";
 import AuthLayout from "./AuthLayout";
-
-const inputCls =
-  "w-full rounded-lg border border-[var(--surface-border)] bg-transparent px-3 py-2.5 text-sm text-[var(--surface-text)] outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-500/30";
+import Button from "../ui/Button";
+import { FIELD } from "../ui/styles";
+import { Notice, TextLink } from "./authUi";
 
 export default function ResetPassword() {
   const [params] = useSearchParams();
@@ -41,49 +41,39 @@ export default function ResetPassword() {
       title="Choose a new password"
       subtitle="Enter and confirm your new password"
       footer={
-        <Link to="/login" className="font-semibold text-brand-600 hover:underline">
-          Back to login
-        </Link>
+        <TextLink to="/login">Back to login</TextLink>
       }
     >
       {invalidLink ? (
-        <div className="rounded-lg bg-red-50 px-4 py-3 text-sm text-red-600 dark:bg-red-500/10">
+        <Notice kind="error">
           This reset link is missing information. Request a new one from the login page.
-        </div>
+        </Notice>
       ) : done ? (
-        <div className="rounded-lg bg-brand-50 px-4 py-3 text-sm text-[var(--surface-text)] dark:bg-brand-600/15">
-          Password updated. Redirecting to login…
-        </div>
+        <Notice>Password updated. Redirecting to login…</Notice>
       ) : (
         <form onSubmit={handleSubmit} className="space-y-3">
           <input
+            aria-label="New password"
             type="password"
             value={password}
             onChange={(e) => setPassword(e.target.value)}
             placeholder="New password (min 8 characters)"
             required
-            className={inputCls}
+            className={FIELD}
           />
           <input
+            aria-label="Confirm new password"
             type="password"
             value={confirm}
             onChange={(e) => setConfirm(e.target.value)}
             placeholder="Confirm new password"
             required
-            className={inputCls}
+            className={FIELD}
           />
-          {error && (
-            <div className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-600 dark:bg-red-500/10">
-              {error}
-            </div>
-          )}
-          <button
-            type="submit"
-            disabled={loading}
-            className="w-full rounded-lg bg-brand-600 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-brand-700 disabled:opacity-60"
-          >
-            {loading ? "Updating…" : "Update password"}
-          </button>
+          <Notice kind="error">{error}</Notice>
+          <Button type="submit" variant="primary" loading={loading} className="w-full">
+            Update password
+          </Button>
         </form>
       )}
     </AuthLayout>

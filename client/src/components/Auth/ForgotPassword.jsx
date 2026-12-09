@@ -1,10 +1,9 @@
 import React, { useState } from "react";
-import { Link } from "react-router-dom";
 import { authClient } from "../../lib/auth-client";
 import AuthLayout from "./AuthLayout";
-
-const inputCls =
-  "w-full rounded-lg border border-[var(--surface-border)] bg-transparent px-3 py-2.5 text-sm text-[var(--surface-text)] outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-500/30";
+import Button from "../ui/Button";
+import { FIELD } from "../ui/styles";
+import { Notice, TextLink } from "./authUi";
 
 export default function ForgotPassword() {
   const [email, setEmail] = useState("");
@@ -28,33 +27,28 @@ export default function ForgotPassword() {
       title="Reset password"
       subtitle="We'll email you a link to set a new password"
       footer={
-        <Link to="/login" className="font-semibold text-brand-600 hover:underline">
-          Back to login
-        </Link>
+        <TextLink to="/login">Back to login</TextLink>
       }
     >
       {sent ? (
-        <div className="rounded-lg bg-brand-50 px-4 py-3 text-sm text-[var(--surface-text)] dark:bg-brand-600/15">
+        <Notice>
           If an account exists for <strong>{email}</strong>, a reset link is on its
           way. Check your inbox (and spam).
-        </div>
+        </Notice>
       ) : (
         <form onSubmit={handleSubmit} className="space-y-3">
           <input
+            aria-label="Your account email"
             type="email"
             value={email}
             onChange={(e) => setEmail(e.target.value)}
             placeholder="Your account email"
             required
-            className={inputCls}
+            className={FIELD}
           />
-          <button
-            type="submit"
-            disabled={loading}
-            className="w-full rounded-lg bg-brand-600 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-brand-700 disabled:opacity-60"
-          >
-            {loading ? "Sending…" : "Send reset link"}
-          </button>
+          <Button type="submit" variant="primary" loading={loading} className="w-full">
+            Send reset link
+          </Button>
         </form>
       )}
     </AuthLayout>

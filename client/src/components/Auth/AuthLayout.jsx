@@ -36,10 +36,10 @@ export default function AuthLayout({ title, subtitle, children, footer }) {
         </span>
       </p>
 
-      <div className="animate-fade-in relative z-10 w-full max-w-sm rounded-card border border-[var(--surface-border)] bg-[var(--surface-card)] p-8 shadow-xl shadow-black/10 backdrop-blur-sm">
+      <div className="animate-fade-in relative z-10 w-full max-w-sm rounded-card border border-[var(--surface-border)] bg-[var(--surface-card)] p-8 shadow-popover backdrop-blur-sm">
         <div className="mb-6">
           <div className="mb-3 flex items-center gap-2">
-            <div className="inline-flex h-10 w-10 items-center justify-center rounded-xl bg-brand-600 text-lg font-bold text-white">
+            <div className="inline-flex h-10 w-10 items-center justify-center rounded-card bg-brand-600 text-lg font-bold text-white">
               W
             </div>
             <span className="text-xl font-extrabold tracking-tight text-[var(--surface-text)]">
