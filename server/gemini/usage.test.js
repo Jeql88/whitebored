@@ -24,15 +24,15 @@ test("the summary counts calls per model, with fallbacks and failures", () => {
   const summary = summarizeUsage([
     rec(),
     rec(),
-    rec({ model: "gemini-3.7-flash", fellBack: true }),
-    rec({ model: "gemini-3.7-flash", fellBack: true, outcome: "busy" }),
+    rec({ model: "gemini-4-hydrogen", fellBack: true }),
+    rec({ model: "gemini-4-hydrogen", fellBack: true, outcome: "busy" }),
     rec({ model: null, outcome: "limit" }),
   ]);
 
   assert.equal(summary.total, 5);
   assert.deepEqual(summary.byModel, [
     { model: "gemini-3.8-flash", calls: 2, fellBack: 0, failed: 0 },
-    { model: "gemini-3.7-flash", calls: 2, fellBack: 2, failed: 1 },
+    { model: "gemini-4-hydrogen", calls: 2, fellBack: 2, failed: 1 },
     { model: null, calls: 1, fellBack: 0, failed: 1 },
   ]);
 });
