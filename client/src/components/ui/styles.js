@@ -23,6 +23,13 @@ export const VARIANTS = {
   danger: "bg-red-600 text-white hover:bg-red-700 active:bg-red-800",
 };
 
+// A text input or select at control height (overhaul slice 43): the same border,
+// radius and keyboard focus ring as the buttons beside it.
+export const FIELD =
+  "h-control w-full rounded-control border border-[var(--surface-border)] bg-[var(--surface-card)] px-3 text-sm " +
+  "text-[var(--surface-text)] outline-none transition-colors duration-(--motion-base) " +
+  "placeholder:text-[var(--surface-muted)] focus-visible:border-brand-500 focus-visible:ring-2 focus-visible:ring-(--focus-ring)/40";
+
 // A toggled-on ghost control (an open panel's button).
 export const ACTIVE =
   "bg-brand-50 text-brand-600 hover:bg-brand-100 hover:text-brand-700 " +

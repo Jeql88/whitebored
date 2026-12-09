@@ -1,15 +1,15 @@
 import { Sun, Moon } from "lucide-react";
 import { useTheme } from "../theme/ThemeContext";
+import IconButton from "./ui/IconButton";
 
+// The light/dark switch in the top bar of the dashboard, account, auth and admin
+// pages — the shared IconButton (overhaul slice 43), named for what it does next.
 export default function ThemeToggle({ className = "" }) {
   const { theme, toggleTheme } = useTheme();
+  const next = theme === "dark" ? "light" : "dark";
   return (
-    <button
-      onClick={toggleTheme}
-      title="Toggle theme"
-      className={`inline-flex h-9 w-9 items-center justify-center rounded-lg text-[var(--surface-muted)] transition-colors hover:bg-brand-50 hover:text-brand-600 dark:hover:bg-brand-600/15 ${className}`}
-    >
+    <IconButton label={`Switch to ${next} theme`} onClick={toggleTheme} className={className}>
       {theme === "dark" ? <Sun size={18} /> : <Moon size={18} />}
-    </button>
+    </IconButton>
   );
 }
