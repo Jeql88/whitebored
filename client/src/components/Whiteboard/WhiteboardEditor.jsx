@@ -1186,20 +1186,6 @@ export default function WhiteboardEditor() {
     [whiteboardId]
   );
 
-  const sharePanelRef = useRef(null);
-
-  // Close share panel on outside click only.
-  useEffect(() => {
-    if (!showSharePanel) return;
-    const handler = (e) => {
-      if (sharePanelRef.current && !sharePanelRef.current.contains(e.target)) {
-        setShowSharePanel(false);
-      }
-    };
-    document.addEventListener("mousedown", handler);
-    return () => document.removeEventListener("mousedown", handler);
-  }, [showSharePanel]);
-
   // isOwner: current user is the board owner (ownerId set from getBoardInfo).
   const isOwner = !isGuest && !!ownerId && me.userId === ownerId;
 
@@ -1251,7 +1237,6 @@ export default function WhiteboardEditor() {
         shareOpen={showSharePanel && !isGuest}
         sharePanel={
           <SharePanel
-            ref={sharePanelRef}
             whiteboardId={whiteboardId}
             shareMode={shareMode}
             shareAccess={shareAccess}
@@ -1276,8 +1261,10 @@ export default function WhiteboardEditor() {
         onRenameCommit={commitName}
         onFollow={followUser}
         onTogglePanel={(panel) => setOpenPanel(openPanel === panel ? null : panel)}
-        // Share: opens the share panel for signed-in users, just copies for guests.
-        onShare={() => (!isGuest ? setShowSharePanel((v) => !v) : copyLink())}
+        // Share: a guest's just copies the link; a signed-in user's opens the share
+        // popover, which reports every open/close (click, Escape, outside click).
+        onShare={copyLink}
+        onShareOpenChange={setShowSharePanel}
         onToggleTheme={toggleTheme}
       />
 

@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { MainMenu } from "@excalidraw/excalidraw";
+import * as Popover from "@radix-ui/react-popover";
 import {
   ArrowLeft,
   MessageSquare,
@@ -25,8 +26,12 @@ import { getColorForName, getInitials } from "../../utils/userColor";
 
 // The editor's top bar. Prop-driven: it owns no board state, only what the user
 // sees and which callback a click fires. `role` is "guest" or "user";
-// `openPanel` is "comments" | "studio" | null. `sharePanel` is the popup node
-// shown under the Share button while `shareOpen`.
+// `openPanel` is "comments" | "studio" | null.
+//
+// Share (slice 39): for a signed-in user it opens `sharePanel` in a Radix Popover
+// anchored to the button; the editor owns `shareOpen` and hears every change
+// through `onShareOpenChange` (click, Escape, outside click). A guest's Share has
+// no panel and just copies the link through `onShare`.
 export default function EditorToolbar({
   boardName,
   presence = [],
@@ -43,6 +48,7 @@ export default function EditorToolbar({
   onFollow,
   onTogglePanel,
   onShare,
+  onShareOpenChange,
   onToggleTheme,
 }) {
   const isGuest = role === "guest";
@@ -114,13 +120,30 @@ export default function EditorToolbar({
         <Sparkles size={18} />
       </IconButton>
 
-      {/* Share: the editor decides copy-link (guest) vs share panel (signed in) */}
-      <div className="relative">
-        <IconButton label="Share" active={shareOpen} onClick={onShare}>
+      {isGuest ? (
+        <IconButton label="Share" onClick={onShare}>
           {copied ? <Check size={18} className="text-green-500" /> : <Link2 size={18} />}
         </IconButton>
-        {shareOpen && sharePanel}
-      </div>
+      ) : (
+        <Popover.Root open={shareOpen} onOpenChange={(open) => onShareOpenChange?.(open)}>
+          <Popover.Trigger asChild>
+            <IconButton label="Share" active={shareOpen}>
+              {copied ? <Check size={18} className="text-green-500" /> : <Link2 size={18} />}
+            </IconButton>
+          </Popover.Trigger>
+          <Popover.Portal>
+            <Popover.Content
+              align="end"
+              sideOffset={6}
+              collisionPadding={8}
+              aria-label="Share board"
+              className="z-40 max-h-[var(--radix-popover-content-available-height)] w-80 max-w-[calc(100vw-16px)] overflow-y-auto rounded-popover border border-[var(--surface-border)] bg-[var(--surface-card)] p-4 shadow-popover outline-none"
+            >
+              {sharePanel}
+            </Popover.Content>
+          </Popover.Portal>
+        </Popover.Root>
+      )}
 
       <IconButton label="Toggle theme" onClick={onToggleTheme}>
         {theme === "dark" ? <Sun size={18} /> : <Moon size={18} />}

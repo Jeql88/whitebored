@@ -1,6 +1,7 @@
-import { forwardRef, useState } from "react";
+import { useState } from "react";
 import { Link2, Check, X, UserPlus } from "lucide-react";
 import { addCollaborator, removeCollaborator, updateCollaboratorRole } from "../../api/whiteboard";
+import IconButton from "../ui/IconButton";
 
 const ROLES = ["editor", "viewer"];
 const ROLE_LABEL = { editor: "Editor", viewer: "Viewer" };
@@ -20,24 +21,24 @@ function Avatar({ name }) {
   );
 }
 
-const SharePanel = forwardRef(function SharePanel(
-  {
-    whiteboardId,
-    shareMode,
-    shareAccess,
-    boardCollaborators,
-    setBoardCollaborators,
-    isOwner,
-    ownerName,
-    currentUserId,
-    onShareModeChange,
-    onShareAccessChange,
-    onClose,
-    onCopyLink,
-    copied,
-  },
-  ref
-) {
+// The share panel's content. It sits in a Radix Popover anchored to Share
+// (EditorToolbar, slice 39), which positions it, keeps it on screen, and closes it
+// on Escape or an outside click.
+export default function SharePanel({
+  whiteboardId,
+  shareMode,
+  shareAccess,
+  boardCollaborators,
+  setBoardCollaborators,
+  isOwner,
+  ownerName,
+  currentUserId,
+  onShareModeChange,
+  onShareAccessChange,
+  onClose,
+  onCopyLink,
+  copied,
+}) {
   const [addEmail, setAddEmail] = useState("");
   const [addRole, setAddRole] = useState("editor");
   const [addError, setAddError] = useState("");
@@ -96,17 +97,13 @@ const SharePanel = forwardRef(function SharePanel(
     }`;
 
   return (
-    <div
-      ref={ref}
-      className="absolute right-0 top-11 z-40 rounded-xl border border-[var(--surface-border)] bg-[var(--surface-card)] p-4 shadow-xl"
-      style={{ width: 320 }}
-    >
+    <div>
       {/* Header */}
       <div className="mb-3 flex items-center justify-between">
         <p className="text-sm font-semibold text-[var(--surface-text)]">Share board</p>
-        <button onClick={onClose} className="text-[var(--surface-muted)] hover:text-[var(--surface-text)]">
+        <IconButton label="Close" size="sm" onClick={onClose}>
           <X size={14} />
-        </button>
+        </IconButton>
       </div>
 
       {/* Add people — owner only */}
@@ -175,25 +172,27 @@ const SharePanel = forwardRef(function SharePanel(
                   >
                     {ROLES.map((r) => <option key={r} value={r}>{ROLE_LABEL[r]}</option>)}
                   </select>
-                  <button
+                  <IconButton
+                    label="Remove"
+                    size="sm"
                     onClick={() => handleRemove(c.userId)}
-                    className="text-[var(--surface-muted)] hover:text-red-500"
-                    title="Remove"
+                    className="hover:text-red-500!"
                   >
                     <X size={13} />
-                  </button>
+                  </IconButton>
                 </>
               ) : (
                 <>
                   <span className="text-xs text-[var(--surface-muted)]">{ROLE_LABEL[c.role]}</span>
                   {c.userId === currentUserId && (
-                    <button
+                    <IconButton
+                      label="Leave"
+                      size="sm"
                       onClick={() => handleRemove(c.userId)}
-                      className="text-[var(--surface-muted)] hover:text-red-500"
-                      title="Leave"
+                      className="hover:text-red-500!"
                     >
                       <X size={13} />
-                    </button>
+                    </IconButton>
                   )}
                 </>
               )}
@@ -275,6 +274,4 @@ const SharePanel = forwardRef(function SharePanel(
       </button>
     </div>
   );
-});
-
-export default SharePanel;
+}

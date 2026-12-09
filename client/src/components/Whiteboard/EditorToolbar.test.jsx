@@ -64,14 +64,15 @@ describe("EditorToolbar", () => {
     expect(onTogglePanel.mock.calls).toEqual([["comments"], ["studio"]]);
   });
 
-  it("fires back, share and theme callbacks", async () => {
-    const p = { onBack: vi.fn(), onShare: vi.fn(), onToggleTheme: vi.fn() };
-    render(<EditorToolbar {...baseProps(p)} />);
+  it("fires back and theme callbacks; a guest's Share just copies the link", async () => {
+    const p = { onBack: vi.fn(), onShare: vi.fn(), onToggleTheme: vi.fn(), onShareOpenChange: vi.fn() };
+    render(<EditorToolbar {...baseProps({ ...p, role: "guest" })} />);
     await userEvent.click(screen.getByRole("button", { name: "Back" }));
     await userEvent.click(screen.getByRole("button", { name: "Share" }));
     await userEvent.click(screen.getByRole("button", { name: "Toggle theme" }));
     expect(p.onBack).toHaveBeenCalled();
     expect(p.onShare).toHaveBeenCalled();
+    expect(p.onShareOpenChange).not.toHaveBeenCalled();
     expect(p.onToggleTheme).toHaveBeenCalled();
   });
 
@@ -110,6 +111,70 @@ describe("EditorToolbar", () => {
   it("disables rename for guests", () => {
     render(<EditorToolbar {...baseProps({ role: "guest" })} />);
     expect(screen.getByLabelText("Board name")).toBeDisabled();
+  });
+});
+
+// Slice 39: the share panel is a Radix Popover anchored to Share. The editor owns
+// whether it is open; this harness plays the editor.
+function SharingToolbar({ onShare = () => {} }) {
+  const [open, setOpen] = React.useState(false);
+  return (
+    <EditorToolbar
+      {...baseProps()}
+      shareOpen={open}
+      onShareOpenChange={setOpen}
+      onShare={onShare}
+      sharePanel={
+        <div>
+          <p>Share board</p>
+          <button>Copy share link</button>
+        </div>
+      }
+    />
+  );
+}
+
+describe("the share popover", () => {
+  const share = () => screen.getByRole("button", { name: "Share" });
+
+  it("opens from Share, anchored as a dialog, and Share shows it is open", async () => {
+    render(<SharingToolbar />);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await userEvent.click(share());
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText("Share board")).toBeInTheDocument();
+    expect(share()).toHaveAttribute("aria-expanded", "true");
+  });
+
+  it("opens from the keyboard", async () => {
+    render(<SharingToolbar />);
+    share().focus();
+    await userEvent.keyboard("{Enter}");
+    expect(await screen.findByRole("dialog")).toBeInTheDocument();
+  });
+
+  it("closes on Escape and gives focus back to Share", async () => {
+    render(<SharingToolbar />);
+    await userEvent.click(share());
+    await screen.findByRole("dialog");
+    await userEvent.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(share()).toHaveFocus();
+  });
+
+  it("closes on a click outside", async () => {
+    render(<SharingToolbar />);
+    await userEvent.click(share());
+    await screen.findByRole("dialog");
+    await userEvent.click(screen.getByLabelText("Board name"));
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("does not copy the link when a signed-in user opens it", async () => {
+    const onShare = vi.fn();
+    render(<SharingToolbar onShare={onShare} />);
+    await userEvent.click(share());
+    expect(onShare).not.toHaveBeenCalled();
   });
 });
 
