@@ -79,8 +79,21 @@ describe("EditorToolbar", () => {
     const onFollow = vi.fn();
     const presence = [{ userId: "u2", socketId: "s2", username: "Ada Lovelace" }];
     render(<EditorToolbar {...baseProps({ presence, onFollow })} />);
-    await userEvent.click(screen.getByTitle(/follow ada lovelace/i));
+    await userEvent.click(screen.getByRole("button", { name: /follow ada lovelace/i }));
     expect(onFollow).toHaveBeenCalledWith(presence[0]);
+  });
+
+  it("names the followed person's avatar as the way to stop following", () => {
+    const presence = [{ userId: "u2", socketId: "s2", username: "Ada Lovelace" }];
+    render(<EditorToolbar {...baseProps({ presence, followedSocketId: "s2" })} />);
+    const avatar = screen.getByRole("button", { name: "Stop following Ada Lovelace" });
+    expect(avatar).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("has no native title tooltips — every control is named and tooltipped", () => {
+    const presence = [{ userId: "u2", socketId: "s2", username: "Ada Lovelace" }];
+    const { container } = render(<EditorToolbar {...baseProps({ presence, role: "guest" })} />);
+    expect(container.querySelectorAll("[title]")).toHaveLength(0);
   });
 
   it("renames through the name field", async () => {

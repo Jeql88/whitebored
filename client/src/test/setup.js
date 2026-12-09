@@ -8,3 +8,13 @@ import { cleanup } from "@testing-library/react";
 afterEach(() => {
   cleanup();
 });
+
+// jsdom has no ResizeObserver; Radix's positioning (tooltips, popovers) measures
+// with one. A stub that never reports is enough — nothing here is laid out.
+if (typeof globalThis.ResizeObserver === "undefined") {
+  globalThis.ResizeObserver = class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  };
+}

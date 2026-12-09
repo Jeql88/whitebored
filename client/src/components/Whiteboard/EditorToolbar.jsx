@@ -16,26 +16,12 @@ import {
   LogIn,
 } from "lucide-react";
 import UserMenu from "../UserMenu";
+import IconButton from "../ui/IconButton";
+import Button from "../ui/Button";
 import { getColorForName, getInitials } from "../../utils/userColor";
 
-const btn =
-  "inline-flex items-center justify-center h-9 w-9 rounded-lg text-[var(--surface-muted)] hover:bg-brand-50 hover:text-brand-600 dark:hover:bg-brand-600/15 transition-colors";
-const activeBtn = "bg-brand-50 text-brand-600 dark:bg-brand-600/15";
-
-function PanelButton({ label, title, panel, openPanel, onTogglePanel, children }) {
-  const active = openPanel === panel;
-  return (
-    <button
-      aria-label={label}
-      aria-pressed={active}
-      title={title ?? label}
-      onClick={() => onTogglePanel?.(panel)}
-      className={`${btn} ${active ? activeBtn : ""}`}
-    >
-      {children}
-    </button>
-  );
-}
+// Every control here is a shared control (overhaul slice 38): IconButton names
+// each icon and gives it a tooltip, so nothing relies on a native `title`.
 
 // The editor's top bar. Prop-driven: it owns no board state, only what the user
 // sees and which callback a click fires. `role` is "guest" or "user";
@@ -62,12 +48,12 @@ export default function EditorToolbar({
   const isGuest = role === "guest";
   return (
     <header className="z-10 flex shrink-0 items-center gap-1.5 border-b border-[var(--surface-border)] bg-[var(--surface-card)] px-2 py-2 sm:gap-2 sm:px-3">
-      <button aria-label="Back" onClick={onBack} className={btn} title="Back to Whitebored">
+      <IconButton label="Back" onClick={onBack}>
         <ArrowLeft size={18} />
-      </button>
+      </IconButton>
       <div
+        aria-hidden="true"
         className="hidden h-7 w-7 items-center justify-center rounded-lg bg-brand-600 text-xs font-bold text-white sm:inline-flex"
-        title="Whitebored"
       >
         W
       </div>
@@ -78,8 +64,7 @@ export default function EditorToolbar({
         onChange={(e) => onBoardNameChange?.(e.target.value)}
         onBlur={onRenameCommit}
         disabled={isGuest}
-        className="w-28 max-w-[220px] rounded-md bg-transparent px-2 py-1 text-sm font-semibold text-[var(--surface-text)] outline-none focus:bg-brand-50 sm:w-auto dark:focus:bg-brand-600/10 disabled:opacity-70"
-        title={isGuest ? "Sign in to rename" : "Rename board"}
+        className="w-28 max-w-[220px] rounded-md bg-transparent px-2 py-1 text-sm font-semibold text-[var(--surface-text)] outline-none transition-colors duration-(--motion-base) hover:bg-[var(--surface-hover)] focus-visible:bg-brand-50 focus-visible:ring-2 focus-visible:ring-(--focus-ring) sm:w-auto dark:focus-visible:bg-brand-600/10 disabled:opacity-70 disabled:hover:bg-transparent"
       />
 
       <div className="flex-1" />
@@ -89,11 +74,13 @@ export default function EditorToolbar({
         {presence.slice(0, 5).map((u) => {
           const isFollowing = followedSocketId === u.socketId;
           return (
-            <div
+            <IconButton
               key={u.userId}
-              title={isFollowing ? `Following ${u.username} — click to unfollow` : `Follow ${u.username}'s camera`}
+              label={isFollowing ? `Stop following ${u.username}` : `Follow ${u.username}'s camera`}
+              active={isFollowing}
               onClick={() => onFollow?.(u)}
-              className={`flex h-7 w-7 cursor-pointer items-center justify-center rounded-full border-2 text-[11px] font-semibold text-white transition-all ${
+              size="sm"
+              className={`rounded-full! border-2 text-caption font-semibold text-white! ${
                 isFollowing
                   ? "border-brand-400 ring-2 ring-brand-400"
                   : "border-[var(--surface-card)] hover:border-brand-400"
@@ -101,7 +88,7 @@ export default function EditorToolbar({
               style={{ background: getColorForName(u.username) }}
             >
               {getInitials(u.username)}
-            </div>
+            </IconButton>
           );
         })}
       </div>
@@ -109,37 +96,35 @@ export default function EditorToolbar({
       {isGuest && (
         <a
           href={`/login?returnTo=${encodeURIComponent(window.location.pathname)}`}
-          className="flex flex-shrink-0 items-center gap-1.5 rounded-lg bg-brand-600 px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-brand-700 transition-colors"
-          title="Sign in"
+          className="flex h-control-sm flex-shrink-0 items-center gap-1.5 rounded-control bg-brand-600 px-2.5 text-xs font-semibold text-white outline-none transition-[background-color,transform] duration-(--motion-base) hover:bg-brand-700 focus-visible:ring-2 focus-visible:ring-(--focus-ring) focus-visible:ring-offset-1 active:bg-brand-800 motion-safe:active:scale-[0.97]"
         >
           <LogIn size={14} />
           <span className="hidden sm:inline">Sign in</span>
         </a>
       )}
 
-      <PanelButton label="Comments" panel="comments" openPanel={openPanel} onTogglePanel={onTogglePanel}>
+      <IconButton
+        label="Comments"
+        active={openPanel === "comments"}
+        onClick={() => onTogglePanel?.("comments")}
+      >
         <MessageSquare size={18} />
-      </PanelButton>
-      <PanelButton label="AI" title="AI study tools" panel="studio" openPanel={openPanel} onTogglePanel={onTogglePanel}>
+      </IconButton>
+      <IconButton label="AI" active={openPanel === "studio"} onClick={() => onTogglePanel?.("studio")}>
         <Sparkles size={18} />
-      </PanelButton>
+      </IconButton>
 
       {/* Share: the editor decides copy-link (guest) vs share panel (signed in) */}
       <div className="relative">
-        <button
-          aria-label="Share"
-          onClick={onShare}
-          className={`${btn} ${shareOpen ? activeBtn : ""}`}
-          title={isGuest ? "Copy shareable link" : "Share & copy link"}
-        >
+        <IconButton label="Share" active={shareOpen} onClick={onShare}>
           {copied ? <Check size={18} className="text-green-500" /> : <Link2 size={18} />}
-        </button>
+        </IconButton>
         {shareOpen && sharePanel}
       </div>
 
-      <button aria-label="Toggle theme" onClick={onToggleTheme} className={btn} title="Toggle theme">
+      <IconButton label="Toggle theme" onClick={onToggleTheme}>
         {theme === "dark" ? <Sun size={18} /> : <Moon size={18} />}
-      </button>
+      </IconButton>
       {!isGuest && <UserMenu />}
     </header>
   );
@@ -192,22 +177,18 @@ export function CanvasMenu({ gridMode, onExport, onZoomToFit, onToggleGrid, onCl
             </p>
             <div className="mt-4 flex justify-end gap-2">
               {/* Cancel is the default focus: Enter must never destroy the board. */}
-              <button
-                autoFocus
-                onClick={() => setConfirmingClear(false)}
-                className="rounded-lg border border-[var(--surface-border)] px-3 py-1.5 text-sm text-[var(--surface-text)]"
-              >
+              <Button variant="secondary" autoFocus onClick={() => setConfirmingClear(false)}>
                 Cancel
-              </button>
-              <button
+              </Button>
+              <Button
+                variant="danger"
                 onClick={() => {
                   setConfirmingClear(false);
                   onClearCanvas?.();
                 }}
-                className="rounded-lg bg-red-600 px-3 py-1.5 text-sm font-semibold text-white hover:bg-red-700"
               >
                 Clear canvas
-              </button>
+              </Button>
             </div>
           </div>
         </div>
